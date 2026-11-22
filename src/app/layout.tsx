@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "CollabLog — Centro de Distribuição",
   description:
-    "Ferramenta web para criação automática de endereços de armazenagem (R01-P01-N01-A01), geração de código de barras CODE 128 e impressão de etiquetas 100×50 mm com posicionamento automático de setas.",
+    "Sistema Wharehouse , Gestão logistica e de Transportes - Tecnologia Collab.",
   keywords: [
     "CODE 128",
     "Etiquetas CD",
