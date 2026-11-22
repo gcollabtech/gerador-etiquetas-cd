@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Gerador de Endereços e Etiquetas CODE 128 (10×5 cm) — Centro de Distribuição",
+  title: "CollabLog — Centro de Distribuição",
   description:
     "Ferramenta web para criação automática de endereços de armazenagem (R01-P01-N01-A01), geração de código de barras CODE 128 e impressão de etiquetas 100×50 mm com posicionamento automático de setas.",
   keywords: [
