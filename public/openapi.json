@@ -1,0 +1,558 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "CollabLog — API REST do Centro de Distribuição & WMS",
+    "description": "Especificação OpenAPI 3.0 completa das APIs REST do sistema CollabLog (Centro de Distribuição Big Master). Cobre todos os 9 módulos operacionais do WMS, autenticação, usuários, catálogo de produtos, gerador de etiquetas CODE 128 e relatórios gerenciais.",
+    "version": "1.0.0",
+    "contact": {
+      "name": "Equipe de Tecnologia Collab",
+      "email": "tecnologia@gcollab.com.br"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000",
+      "description": "Ambiente Local de Desenvolvimento (Porta Padrão)"
+    },
+    {
+      "url": "http://localhost:3002",
+      "description": "Ambiente Local de Desenvolvimento (Porta 3002)"
+    },
+    {
+      "url": "https://logistica.gcollab.com.br",
+      "description": "Ambiente de Produção CollabLog"
+    }
+  ],
+  "tags": [
+    { "name": "Autenticação", "description": "Login e primeiro acesso de operadores e gestores" },
+    { "name": "Usuários", "description": "Cadastro, permissões e reset de operadores" },
+    { "name": "Produtos", "description": "Catálogo de SKUs, EAN-13, código de barras alfa e embalagens" },
+    { "name": "Etiquetas CD", "description": "Gerador de etiquetas de endereçamento CODE 128 (10x5 cm)" },
+    { "name": "Dashboard & Relatórios", "description": "Métricas em tempo real, 11 KPIs obrigatórios e relatórios analíticos" },
+    { "name": "WMS - 01. Agendamento", "description": "Janelas de entrega de 2h em 2h, portaria e bloqueios de janela" },
+    { "name": "WMS - 02. Recebimento", "description": "Leitura DANFE 44 dígitos, validação ERP, caixa master e quarentena" },
+    { "name": "WMS - 03. Armazenagem", "description": "Estrutura R-P-N-A, sugestão inteligente de endereço e FIFO/FEFO" },
+    { "name": "WMS - 04. Reabastecimento", "description": "Reposição de picking, flow rack fixo e execução via coletor RF" },
+    { "name": "WMS - 05. Picking", "description": "Pedidos ERP, ondas de separação, cubagem e coletor RF" },
+    { "name": "WMS - 06. Conferência", "description": "Conferência cega e dirigida, pesagem de volumes e romaneio" },
+    { "name": "WMS - 07. Expedição", "description": "Formação de cargas, docas de saída, conferência e romaneio digital" },
+    { "name": "WMS - 08. Inventário", "description": "Inventário geral, rotativo, cego, recontagens e ajustes ERP por alçada" },
+    { "name": "WMS - 09. Qualidade", "description": "Inspeção de entrada, checklist térmico, RNCs, bloqueios e laudos" },
+    { "name": "Configurações Gerais", "description": "Parâmetros do CD, impressoras térmicas e integrações" }
+  ],
+  "paths": {
+    "/api/auth/login": {
+      "post": {
+        "tags": ["Autenticação"],
+        "summary": "Autenticação de Usuário",
+        "description": "Valida email e senha do usuário retornando os dados da sessão e perfil de permissões.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "password"],
+                "properties": {
+                  "email": { "type": "string", "example": "flavio.koike@gcollab.com.br" },
+                  "password": { "type": "string", "example": "gcoll@b123" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Login realizado com sucesso" },
+          "401": { "description": "Credenciais inválidas" }
+        }
+      }
+    },
+    "/api/auth/first-access": {
+      "post": {
+        "tags": ["Autenticação"],
+        "summary": "Primeiro Acesso / Definição de Senha",
+        "description": "Permite que novos operadores configurem sua senha inicial no primeiro acesso ao sistema.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "temporaryCode", "newPassword"],
+                "properties": {
+                  "email": { "type": "string" },
+                  "temporaryCode": { "type": "string" },
+                  "newPassword": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Senha cadastrada com sucesso" },
+          "400": { "description": "Código inválido ou expirado" }
+        }
+      }
+    },
+    "/api/users": {
+      "get": {
+        "tags": ["Usuários"],
+        "summary": "Listar Usuários e Operadores",
+        "description": "Retorna todos os usuários cadastrados com seus respectivos cargos e perfis de permissão.",
+        "responses": {
+          "200": { "description": "Lista de usuários recuperada com sucesso" }
+        }
+      },
+      "post": {
+        "tags": ["Usuários"],
+        "summary": "Cadastrar ou Atualizar Usuário",
+        "description": "Cria um novo operador/supervisor ou atualiza dados existentes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "email", "role", "cargo"],
+                "properties": {
+                  "name": { "type": "string", "example": "Lucas Silva" },
+                  "email": { "type": "string", "example": "lucas.silva@gcollab.com.br" },
+                  "password": { "type": "string", "example": "collab123" },
+                  "role": { "type": "string", "enum": ["admin", "supervisor", "operador"] },
+                  "cargo": { "type": "string", "example": "Operador de Empilhadeira" },
+                  "permissions": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Usuário salvo com sucesso" }
+        }
+      }
+    },
+    "/api/users/reset": {
+      "post": {
+        "tags": ["Usuários"],
+        "summary": "Reset de Base de Usuários para Padrão (Seed)",
+        "responses": {
+          "200": { "description": "Usuários restaurados para o seed inicial" }
+        }
+      }
+    },
+    "/api/produtos": {
+      "get": {
+        "tags": ["Produtos"],
+        "summary": "Listar Catálogo de Produtos",
+        "description": "Retorna o catálogo completo de SKUs com descrição, EAN-13, código de barras alfa, categoria e dados de embalagem.",
+        "responses": {
+          "200": { "description": "Produtos retornados com sucesso" }
+        }
+      },
+      "post": {
+        "tags": ["Produtos"],
+        "summary": "Cadastrar ou Importar Produto",
+        "description": "Cadastra um novo produto ou importa lote de produtos.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["codigo", "descricao", "ean"],
+                "properties": {
+                  "codigo": { "type": "string", "example": "PRD-2001" },
+                  "descricao": { "type": "string", "example": "Óleo de Soja 900ml Pet" },
+                  "ean": { "type": "string", "example": "7891000123456" },
+                  "barra": { "type": "string", "example": "ALFA-OLEO-900", "description": "Código de barras alfanumérico não-EAN" },
+                  "categoria": { "type": "string", "example": "Alimentos Secos" },
+                  "caixaMasterQtd": { "type": "integer", "example": 20 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Produto registrado com sucesso" }
+        }
+      },
+      "delete": {
+        "tags": ["Produtos"],
+        "summary": "Excluir Produto",
+        "parameters": [
+          { "name": "id", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Produto excluído com sucesso" }
+        }
+      }
+    },
+    "/api/labels/batches": {
+      "get": {
+        "tags": ["Etiquetas CD"],
+        "summary": "Histórico de Lotes de Etiquetas Geradas",
+        "responses": { "200": { "description": "Lotes de etiquetas recuperados" } }
+      },
+      "post": {
+        "tags": ["Etiquetas CD"],
+        "summary": "Salvar Novo Lote de Etiquetas CODE 128",
+        "responses": { "200": { "description": "Lote de etiquetas persistido" } }
+      }
+    },
+    "/api/labels/presets": {
+      "get": {
+        "tags": ["Etiquetas CD"],
+        "summary": "Presets de Endereçamento",
+        "responses": { "200": { "description": "Presets cadastrados" } }
+      },
+      "post": {
+        "tags": ["Etiquetas CD"],
+        "summary": "Criar ou Atualizar Preset de Endereçamento",
+        "responses": { "200": { "description": "Preset salvo" } }
+      }
+    },
+    "/api/dashboard": {
+      "get": {
+        "tags": ["Dashboard & Relatórios"],
+        "summary": "Métricas Gerenciais em Tempo Real, 11 KPIs e Relatório Filtrado",
+        "parameters": [
+          { "name": "periodo", "in": "query", "schema": { "type": "string", "enum": ["hoje", "7d", "30d", "todos"] } },
+          { "name": "loja", "in": "query", "schema": { "type": "string" } },
+          { "name": "fornecedor", "in": "query", "schema": { "type": "string" } },
+          { "name": "produto", "in": "query", "schema": { "type": "string" } },
+          { "name": "categoria", "in": "query", "schema": { "type": "string" } },
+          { "name": "operador", "in": "query", "schema": { "type": "string" } },
+          { "name": "setor", "in": "query", "schema": { "type": "string" } },
+          { "name": "lote", "in": "query", "schema": { "type": "string" } },
+          { "name": "notaFiscal", "in": "query", "schema": { "type": "string" } },
+          { "name": "transportadora", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dados consolidados com métricas de recebimento, armazenagem, picking, expedição, 11 KPIs obrigatórios e linhas do relatório para exportação"
+          }
+        }
+      }
+    },
+    "/api/wms/agendamentos": {
+      "get": {
+        "tags": ["WMS - 01. Agendamento"],
+        "summary": "Listar Agendamentos de Entrega",
+        "responses": { "200": { "description": "Lista de agendamentos de fornecedores" } }
+      },
+      "post": {
+        "tags": ["WMS - 01. Agendamento"],
+        "summary": "Criar Agendamento ou Check-in na Portaria",
+        "responses": { "200": { "description": "Agendamento registrado ou status atualizado" } }
+      }
+    },
+    "/api/wms/bloqueios": {
+      "get": {
+        "tags": ["WMS - 01. Agendamento"],
+        "summary": "Listar Bloqueios de Janela Operacional",
+        "responses": { "200": { "description": "Lista de janelas bloqueadas por doca e data" } }
+      },
+      "post": {
+        "tags": ["WMS - 01. Agendamento"],
+        "summary": "Criar ou Remover Bloqueio de Janela",
+        "responses": { "200": { "description": "Bloqueio atualizado" } }
+      }
+    },
+    "/api/wms/recebimento": {
+      "get": {
+        "tags": ["WMS - 02. Recebimento"],
+        "summary": "Listar Recebimentos em Andamento e Histórico",
+        "responses": { "200": { "description": "Notas fiscais em processo de conferência física" } }
+      },
+      "post": {
+        "tags": ["WMS - 02. Recebimento"],
+        "summary": "Bipagem de Caixa Master / Item na Doca",
+        "responses": { "200": { "description": "Item conferido com sucesso" } }
+      }
+    },
+    "/api/wms/recebimento/erp-consultar": {
+      "post": {
+        "tags": ["WMS - 02. Recebimento"],
+        "summary": "Consulta de NF-e na API do ERP via Chave de 44 Dígitos",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["chaveNfe"],
+                "properties": {
+                  "chaveNfe": { "type": "string", "example": "35261112345678000199550010000123451098765432" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Dados da NF-e, fornecedor, itens e pedido de compra carregados do ERP" }
+        }
+      }
+    },
+    "/api/wms/recebimento/finalizar": {
+      "post": {
+        "tags": ["WMS - 02. Recebimento"],
+        "summary": "Finalizar Recebimento e Gerar Protocolo",
+        "responses": { "200": { "description": "Recebimento finalizado e direcionado à armazenagem ou quarentena" } }
+      }
+    },
+    "/api/wms/armazenagem/enderecos": {
+      "get": {
+        "tags": ["WMS - 03. Armazenagem"],
+        "summary": "Mapa de Endereços do CD (Rua, Prédio, Nível, Apartamento)",
+        "responses": { "200": { "description": "Lista de posições físicas e status de ocupação" } }
+      }
+    },
+    "/api/wms/armazenagem/sugerir-endereco": {
+      "post": {
+        "tags": ["WMS - 03. Armazenagem"],
+        "summary": "Sugestão Inteligente de Endereçamento (IA / Curva ABC / FIFO-FEFO)",
+        "responses": { "200": { "description": "Melhor endereço sugerido com base nas regras do CD" } }
+      }
+    },
+    "/api/wms/armazenagem/movimentacoes": {
+      "get": {
+        "tags": ["WMS - 03. Armazenagem"],
+        "summary": "Histórico de Movimentações Internas de Estoque",
+        "responses": { "200": { "description": "Movimentações com origem, destino, lote e operador" } }
+      },
+      "post": {
+        "tags": ["WMS - 03. Armazenagem"],
+        "summary": "Registrar Movimentação Interna via Bipagem de Origem e Destino",
+        "responses": { "200": { "description": "Movimentação executada e saldo transferido" } }
+      }
+    },
+    "/api/wms/reabastecimento/tarefas": {
+      "get": {
+        "tags": ["WMS - 04. Reabastecimento"],
+        "summary": "Listar Tarefas de Reposição de Picking e Flow Rack",
+        "responses": { "200": { "description": "Tarefas pendentes, em execução e concluídas" } }
+      }
+    },
+    "/api/wms/reabastecimento/regras": {
+      "get": {
+        "tags": ["WMS - 04. Reabastecimento"],
+        "summary": "Regras de Reposição por SKU (Estoque Mínimo, Máximo e Posição Fixa)",
+        "responses": { "200": { "description": "Regras cadastradas" } }
+      }
+    },
+    "/api/wms/reabastecimento/gerar-automatico": {
+      "post": {
+        "tags": ["WMS - 04. Reabastecimento"],
+        "summary": "Geração Automática de Tarefas de Reabastecimento por Ponto de Pedido",
+        "responses": { "200": { "description": "Tarefas geradas com prioridades Urgente/Alta/Programada" } }
+      }
+    },
+    "/api/wms/reabastecimento/executar-coletor": {
+      "post": {
+        "tags": ["WMS - 04. Reabastecimento"],
+        "summary": "Confirmação de Movimentação no Coletor RF (Origem -> Destino)",
+        "responses": { "200": { "description": "Reposição finalizada no endereço de destino" } }
+      }
+    },
+    "/api/wms/reabastecimento/flow-rack-scan": {
+      "post": {
+        "tags": ["WMS - 04. Reabastecimento"],
+        "summary": "Bipagem de Endereço Flow Rack e Retorno do SKU Fixo Vinculado",
+        "responses": { "200": { "description": "SKU e quantidade necessária para abastecimento" } }
+      }
+    },
+    "/api/wms/picking/pedidos": {
+      "get": {
+        "tags": ["WMS - 05. Picking"],
+        "summary": "Pedidos de Abastecimento das Lojas Integrados com ERP",
+        "responses": { "200": { "description": "Lista de pedidos por loja, prioridade e rotas" } }
+      }
+    },
+    "/api/wms/picking/ondas": {
+      "get": {
+        "tags": ["WMS - 05. Picking"],
+        "summary": "Listar Ondas de Separação",
+        "responses": { "200": { "description": "Ondas ativas e parametrizações" } }
+      },
+      "post": {
+        "tags": ["WMS - 05. Picking"],
+        "summary": "Criar Nova Onda de Separação Agrupada",
+        "responses": { "200": { "description": "Onda formada e tarefas distribuídas" } }
+      }
+    },
+    "/api/wms/picking/tarefas": {
+      "get": {
+        "tags": ["WMS - 05. Picking"],
+        "summary": "Tarefas de Separação Alocadas para Operadores",
+        "responses": { "200": { "description": "Tarefas de picking por coletor" } }
+      }
+    },
+    "/api/wms/picking/embalagens": {
+      "get": {
+        "tags": ["WMS - 05. Picking"],
+        "summary": "Cadastro de Dimensões de Embalagens para Cubagem Automática",
+        "responses": { "200": { "description": "Caixas disponíveis e volumes cúbicos" } }
+      }
+    },
+    "/api/wms/picking/coletor-scan": {
+      "post": {
+        "tags": ["WMS - 05. Picking"],
+        "summary": "Bipagem de Separação no Coletor RF (Endereço, Produto, Lote)",
+        "responses": { "200": { "description": "Confirmação de item separado e cálculo de volume" } }
+      }
+    },
+    "/api/wms/picking/produtividade": {
+      "get": {
+        "tags": ["WMS - 05. Picking"],
+        "summary": "Indicadores de Produtividade do Picking (Linhas/Hora por Operador)",
+        "responses": { "200": { "description": "Ranking e rendimento da equipe" } }
+      }
+    },
+    "/api/wms/conferencia": {
+      "get": {
+        "tags": ["WMS - 06. Conferência"],
+        "summary": "Listar Pedidos e Volumes em Conferência",
+        "responses": { "200": { "description": "Lista de auditoria de separação" } }
+      }
+    },
+    "/api/wms/conferencia/scan": {
+      "post": {
+        "tags": ["WMS - 06. Conferência"],
+        "summary": "Bipagem de Auditoria (Modo Cego ou Dirigido)",
+        "responses": { "200": { "description": "Validação de quantidade e lote auditados" } }
+      }
+    },
+    "/api/wms/conferencia/volumes": {
+      "post": {
+        "tags": ["WMS - 06. Conferência"],
+        "summary": "Gerar Etiquetas de Volumes e Fechamento de Caixa",
+        "responses": { "200": { "description": "Etiqueta com código de barras do volume gerada" } }
+      }
+    },
+    "/api/wms/conferencia/recontagem": {
+      "post": {
+        "tags": ["WMS - 06. Conferência"],
+        "summary": "Solicitar Recontagem de Pedido por Outro Operador",
+        "responses": { "200": { "description": "Nova tarefa de recontagem aberta" } }
+      }
+    },
+    "/api/wms/conferencia/finalizar": {
+      "post": {
+        "tags": ["WMS - 06. Conferência"],
+        "summary": "Finalizar Conferência e Emitir Romaneio",
+        "responses": { "200": { "description": "Pedido liberado para expedição" } }
+      }
+    },
+    "/api/wms/expedicao/cargas": {
+      "get": {
+        "tags": ["WMS - 07. Expedição"],
+        "summary": "Listar Cargas de Expedição Formadas",
+        "responses": { "200": { "description": "Cargas por rota, transportadora e lojas" } }
+      },
+      "post": {
+        "tags": ["WMS - 07. Expedição"],
+        "summary": "Criar Nova Carga de Expedição",
+        "responses": { "200": { "description": "Carga vinculada à doca e veículo" } }
+      }
+    },
+    "/api/wms/expedicao/docas": {
+      "get": {
+        "tags": ["WMS - 07. Expedição"],
+        "summary": "Gestão de Docas de Expedição e Agendamento de Veículos",
+        "responses": { "200": { "description": "Status das docas e horários previstos" } }
+      }
+    },
+    "/api/wms/expedicao/carregamento-scan": {
+      "post": {
+        "tags": ["WMS - 07. Expedição"],
+        "summary": "Bipagem de Volume no Carregamento (Bloqueia Volumes de Outras Cargas)",
+        "responses": { "200": { "description": "Volume validado e estufado no veículo" } }
+      }
+    },
+    "/api/wms/expedicao/finalizar": {
+      "post": {
+        "tags": ["WMS - 07. Expedição"],
+        "summary": "Finalizar Carregamento, Gerar Romaneio Digital com Assinatura e Sincronizar ERP",
+        "responses": { "200": { "description": "Saída física confirmada e ERP atualizado" } }
+      }
+    },
+    "/api/wms/inventario": {
+      "get": {
+        "tags": ["WMS - 08. Inventário"],
+        "summary": "Listar Planos de Inventário e Indicadores de Acuracidade",
+        "responses": { "200": { "description": "Planos gerais, rotativos, cíclicos e por setor" } }
+      },
+      "post": {
+        "tags": ["WMS - 08. Inventário"],
+        "summary": "Criar Novo Plano de Inventário (com Trava de Endereço e Modo Cego)",
+        "responses": { "200": { "description": "Plano gerado e tarefas distribuídas" } }
+      }
+    },
+    "/api/wms/inventario/contagem": {
+      "post": {
+        "tags": ["WMS - 08. Inventário"],
+        "summary": "Registro de Contagem Física via Coletor RF (Oculta Saldo no Modo Cego)",
+        "responses": { "200": { "description": "Contagem registrada e divergência calculada" } }
+      }
+    },
+    "/api/wms/inventario/recontagem": {
+      "post": {
+        "tags": ["WMS - 08. Inventário"],
+        "summary": "Disparar Rodada de Recontagem (Histórico Imutável 1ª/2ª/3ª Rodada)",
+        "responses": { "200": { "description": "Rodada aberta sem apagar histórico prévio" } }
+      }
+    },
+    "/api/wms/inventario/ajustes": {
+      "post": {
+        "tags": ["WMS - 08. Inventário"],
+        "summary": "Submissão e Aprovação de Ajustes por Alçada e Integração ao ERP",
+        "responses": { "200": { "description": "Ajuste validado com protocolo ERP gerado" } }
+      }
+    },
+    "/api/wms/qualidade": {
+      "get": {
+        "tags": ["WMS - 09. Qualidade"],
+        "summary": "Listar Inspeções de Qualidade e Indicadores de Conformidade",
+        "responses": { "200": { "description": "Inspeções de entrada e estoque" } }
+      },
+      "post": {
+        "tags": ["WMS - 09. Qualidade"],
+        "summary": "Registrar Nova Inspeção com Checklist Físico e Temperatura",
+        "responses": { "200": { "description": "Laudo de inspeção emitido" } }
+      }
+    },
+    "/api/wms/qualidade/nao-conformidades": {
+      "post": {
+        "tags": ["WMS - 09. Qualidade"],
+        "summary": "Registrar RNC com Fotos, Parecer e Destinação Técnica",
+        "responses": { "200": { "description": "RNC aberta com bloqueio preventivo gerado" } }
+      }
+    },
+    "/api/wms/qualidade/bloqueios": {
+      "post": {
+        "tags": ["WMS - 09. Qualidade"],
+        "summary": "Ativar ou Desbloquear Itens no WMS (Impede Picking e Expedição)",
+        "responses": { "200": { "description": "Bloqueio ativado ou liberado com justificativa" } }
+      }
+    },
+    "/api/wms/qualidade/destinacoes": {
+      "post": {
+        "tags": ["WMS - 09. Qualidade"],
+        "summary": "Definir Destinação Técnica da RNC (Devolução RTV, Descarte ou Liberação)",
+        "responses": { "200": { "description": "Protocolo de destinação oficial gerado" } }
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "tags": ["Configurações Gerais"],
+        "summary": "Consultar Parâmetros do Portal e Impressoras",
+        "responses": { "200": { "description": "Configurações ativas" } }
+      },
+      "post": {
+        "tags": ["Configurações Gerais"],
+        "summary": "Salvar Parâmetros do CD",
+        "responses": { "200": { "description": "Parâmetros atualizados" } }
+      }
+    }
+  }
+}

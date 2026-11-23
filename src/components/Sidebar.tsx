@@ -35,6 +35,7 @@ import {
   Package,
   ClipboardCheck,
   ClipboardList,
+  ExternalLink,
 } from "lucide-react";
 
 export type PortalTopic =
@@ -673,9 +674,16 @@ export function Sidebar({
           </div>
 
           <div className="pt-2 border-t border-[var(--card-border)] flex items-center justify-between text-[11px] text-[var(--muted)]">
-            <span className="font-mono text-[10px] text-[var(--collab-mostarda)]">
-              Collab Log v2.0
-            </span>
+            <a
+              href="/docs"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--collab-mostarda)] hover:underline font-bold transition-all"
+              title="Abrir Documentação Swagger UI / OpenAPI 3.0"
+            >
+              <span>Swagger APIs (47)</span>
+              <ExternalLink size={10} />
+            </a>
 
             <button
               type="button"
