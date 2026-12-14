@@ -21,7 +21,7 @@ export const DEFAULT_USERS: PortalUser[] = [
     role: "admin",
     cargo: "Administrador Geral & Operações",
     status: "ativo",
-    permissions: ["dashboard", "wms", "rastreamento", "etiquetas", "etiquetas_produto", "usuarios", "configuracoes"],
+    permissions: ["dashboard", "wms", "rastreamento", "etiquetas", "etiquetas_produto", "fiscal", "usuarios", "configuracoes"],
     unidadeCd: "CD Matriz — Big Master",
     telefone: "(11) 98765-4321",
     createdAt: "2026-01-10T08:00:00Z",
@@ -35,7 +35,7 @@ export const DEFAULT_USERS: PortalUser[] = [
     role: "supervisor",
     cargo: "Supervisor de Logística e Armazenagem",
     status: "ativo",
-    permissions: ["dashboard", "wms", "rastreamento", "etiquetas", "etiquetas_produto"],
+    permissions: ["dashboard", "wms", "rastreamento", "etiquetas", "etiquetas_produto", "fiscal"],
     unidadeCd: "CD Matriz — Big Master",
     telefone: "(11) 97654-3210",
     createdAt: "2026-02-15T09:30:00Z",
@@ -49,7 +49,7 @@ export const DEFAULT_USERS: PortalUser[] = [
     role: "operador",
     cargo: "Operadora de Centro de Distribuição",
     status: "ativo",
-    permissions: ["dashboard", "etiquetas", "etiquetas_produto", "wms"],
+    permissions: ["dashboard", "etiquetas", "etiquetas_produto", "wms", "fiscal"],
     unidadeCd: "CD Matriz — Big Master",
     telefone: "(11) 96543-2109",
     createdAt: "2026-03-01T10:15:00Z",
@@ -116,13 +116,20 @@ export function getUsers(): PortalUser[] {
         parsed[adminIdx].password = "Gcoll@b123";
         needsSave = true;
       }
-      // Sincroniza a permissão de etiquetas de produto para os perfis padrão e admin
+      // Sincroniza as permissões de produtos e módulo fiscal para os perfis padrão e admin
       parsed.forEach((u: PortalUser) => {
         if (
           (u.role === "admin" || u.role === "supervisor" || u.permissions.includes("etiquetas")) &&
           !u.permissions.includes("etiquetas_produto")
         ) {
           u.permissions.push("etiquetas_produto");
+          needsSave = true;
+        }
+        if (
+          (u.role === "admin" || u.role === "supervisor" || u.permissions.includes("wms")) &&
+          !u.permissions.includes("fiscal")
+        ) {
+          u.permissions.push("fiscal");
           needsSave = true;
         }
       });
@@ -612,8 +619,8 @@ export function authenticateWithGoogle(
         : "Operador Logístico (Google Workspace)",
       status: "ativo",
       permissions: cleanEmail.includes("admin")
-        ? ["dashboard", "wms", "rastreamento", "etiquetas", "etiquetas_produto", "usuarios", "configuracoes"]
-        : ["dashboard", "wms", "rastreamento", "etiquetas", "etiquetas_produto"],
+        ? ["dashboard", "wms", "rastreamento", "etiquetas", "etiquetas_produto", "fiscal", "usuarios", "configuracoes"]
+        : ["dashboard", "wms", "rastreamento", "etiquetas", "etiquetas_produto", "fiscal"],
       avatar: googleProfile.avatar,
       unidadeCd: "CD Matriz — Big Master",
       createdAt: new Date().toISOString(),
@@ -668,6 +675,7 @@ export function hasPermission(user: PortalUser | null | undefined, module: Modul
   if (!user) return false;
   if (user.role === "admin") return true;
   if (module === "dashboard") return true;
+  if (module === "fiscal" && user.permissions.includes("wms")) return true;
   return user.permissions.includes(module);
 }
 

@@ -39,10 +39,15 @@ import {
   Database,
   PlusCircle,
   FileUp,
+  Receipt,
+  Building2,
+  Percent,
+  Upload,
 } from "lucide-react";
 import type { ProductSubTab } from "@/components/ProductBarcodeView";
+import type { FiscalSubTab } from "@/components/FiscalPortalView";
 
-export type { ProductSubTab };
+export type { ProductSubTab, FiscalSubTab };
 
 export type PortalTopic =
   | "config"
@@ -115,6 +120,14 @@ export interface ProductSubItem {
   badge?: string | number;
 }
 
+export interface FiscalSubItem {
+  id: FiscalSubTab;
+  title: string;
+  subtitle: string;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  badge?: string | number;
+}
+
 interface SidebarProps {
   activeModule: MainPortalModule;
   onSelectModule: (mod: MainPortalModule) => void;
@@ -125,6 +138,10 @@ interface SidebarProps {
   activeProductTab?: ProductSubTab;
   onSelectProductTab?: (tab: ProductSubTab) => void;
   totalProducts?: number;
+  activeFiscalTab?: FiscalSubTab;
+  onSelectFiscalTab?: (tab: FiscalSubTab) => void;
+  totalFiscalNotas?: number;
+  totalFornecedores?: number;
   currentUser: PortalUser;
   onLogout: () => void;
   totalGenerated: number;
@@ -147,6 +164,10 @@ export function Sidebar({
   activeProductTab = "catalogo",
   onSelectProductTab,
   totalProducts,
+  activeFiscalTab = "notas",
+  onSelectFiscalTab,
+  totalFiscalNotas,
+  totalFornecedores,
   currentUser,
   onLogout,
   totalGenerated,
@@ -161,6 +182,7 @@ export function Sidebar({
   const [etiquetasMenuExpanded, setEtiquetasMenuExpanded] = useState(true);
   const [wmsMenuExpanded, setWmsMenuExpanded] = useState(true);
   const [produtosMenuExpanded, setProdutosMenuExpanded] = useState(true);
+  const [fiscalMenuExpanded, setFiscalMenuExpanded] = useState(true);
 
   const wCm = Number(larguraCm) > 0 ? Number(larguraCm) : 10;
   const hCm = Number(alturaCm) > 0 ? Number(alturaCm) : 5;
@@ -202,14 +224,21 @@ export function Sidebar({
       badge: totalProducts !== undefined ? `${totalProducts} SKUs` : "Central",
     },
     {
+      id: "fiscal",
+      title: "5. Fiscal & Fornecedores",
+      subtitle: "XML NF-e, impostos & fornecedores",
+      icon: Receipt,
+      badge: totalFiscalNotas !== undefined ? `${totalFiscalNotas} NF-es` : "XML",
+    },
+    {
       id: "usuarios",
-      title: "5. Usuários",
+      title: "6. Usuários",
       subtitle: "Cadastros & permissões",
       icon: Users,
     },
     {
       id: "configuracoes",
-      title: "6. Configurações Gerais",
+      title: "7. Configurações Gerais",
       subtitle: "Parâmetros do portal",
       icon: Settings,
     },
@@ -243,6 +272,37 @@ export function Sidebar({
       subtitle: "Impressão EAN-13 / Code 128",
       icon: Printer,
       badge: "EAN-13",
+    },
+  ];
+
+  const fiscalSubItems: FiscalSubItem[] = [
+    {
+      id: "notas",
+      title: "1. Notas Fiscais (XML)",
+      subtitle: "Escrituração e impostos completos",
+      icon: FileText,
+      badge: totalFiscalNotas !== undefined ? totalFiscalNotas : "NF-e",
+    },
+    {
+      id: "importar",
+      title: "2. Importar XML NF-e",
+      subtitle: "Gravar NF-e, fornecedor e itens",
+      icon: Upload,
+      badge: "XML",
+    },
+    {
+      id: "fornecedores",
+      title: "3. Fornecedores",
+      subtitle: "Cadastro dos emitentes dos XMLs",
+      icon: Building2,
+      badge: totalFornecedores !== undefined ? totalFornecedores : "CNPJ",
+    },
+    {
+      id: "tributacao",
+      title: "4. Tributação por Produto",
+      subtitle: "NCM, CEST, CFOP, ICMS/IPI/PIS",
+      icon: Percent,
+      badge: "Impostos",
     },
   ];
 
@@ -414,6 +474,7 @@ export function Sidebar({
             const isEtiquetas = item.id === "etiquetas";
             const isWms = item.id === "wms";
             const isProdutos = item.id === "etiquetas_produto";
+            const isFiscal = item.id === "fiscal";
             const hasAccess = hasPermission(currentUser, item.id);
 
             return (
@@ -431,7 +492,10 @@ export function Sidebar({
                     if (isProdutos) {
                       setProdutosMenuExpanded(true);
                     }
-                    if (isMobileOpen && !isEtiquetas && !isWms && !isProdutos) {
+                    if (isFiscal) {
+                      setFiscalMenuExpanded(true);
+                    }
+                    if (isMobileOpen && !isEtiquetas && !isWms && !isProdutos && !isFiscal) {
                       onToggleMobile();
                     }
                   }}
@@ -564,6 +628,30 @@ export function Sidebar({
                           className={`transition-transform duration-200 ${
                             isMainActive ? "text-white" : "text-[var(--muted)]"
                           } ${produtosMenuExpanded ? "" : "-rotate-90"}`}
+                        />
+                      </span>
+                    ) : isFiscal ? (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFiscalMenuExpanded(!fiscalMenuExpanded);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.stopPropagation();
+                            setFiscalMenuExpanded(!fiscalMenuExpanded);
+                          }
+                        }}
+                        className="p-0.5 rounded hover:bg-black/10 cursor-pointer"
+                        title="Expandir/recolher submenus do Módulo Fiscal"
+                      >
+                        <ChevronDown
+                          size={14}
+                          className={`transition-transform duration-200 ${
+                            isMainActive ? "text-white" : "text-[var(--muted)]"
+                          } ${fiscalMenuExpanded ? "" : "-rotate-90"}`}
                         />
                       </span>
                     ) : (
@@ -750,6 +838,79 @@ export function Sidebar({
                               }`}
                             >
                               {psub.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Submenu for "5. Fiscal & Fornecedores" */}
+                {isFiscal && fiscalMenuExpanded && (
+                  <div className="pl-2 pr-1 py-1 space-y-1 border-l-2 border-[var(--collab-mostarda)]/50 ml-5 my-1.5 animate-fadeIn">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)] px-2 py-0.5 flex items-center justify-between">
+                      <span className="flex items-center gap-1.5">
+                        <Receipt size={11} className="text-[var(--collab-mostarda)]" />
+                        <span>Módulo Fiscal</span>
+                      </span>
+                      <span className="text-[9px] font-mono text-[var(--collab-mostarda)] font-semibold">
+                        NF-e & Impostos
+                      </span>
+                    </div>
+
+                    {fiscalSubItems.map((fsub) => {
+                      const FSubIcon = fsub.icon;
+                      const isFSubActive = isMainActive && activeFiscalTab === fsub.id;
+
+                      return (
+                        <button
+                          key={fsub.id}
+                          type="button"
+                          onClick={() => {
+                            onSelectModule("fiscal");
+                            onSelectFiscalTab?.(fsub.id);
+                            if (isMobileOpen) onToggleMobile();
+                          }}
+                          className={`w-full text-left rounded-lg p-2 text-xs transition-all flex items-center justify-between group cursor-pointer ${
+                            isFSubActive
+                              ? "bg-[var(--collab-mostarda)]/15 text-[var(--foreground)] border border-[var(--collab-mostarda)]/40 font-semibold"
+                              : "text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)]"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div
+                              className={`w-6 h-6 rounded flex items-center justify-center shrink-0 ${
+                                isFSubActive
+                                  ? "bg-[var(--collab-mostarda)] text-black"
+                                  : "bg-[var(--card)] border border-[var(--card-border)] text-[var(--collab-mostarda)]"
+                              }`}
+                            >
+                              <FSubIcon size={12} />
+                            </div>
+                            <div className="min-w-0">
+                              <div
+                                className={`text-xs truncate ${
+                                  isFSubActive ? "font-bold text-[var(--foreground)]" : "font-medium"
+                                }`}
+                              >
+                                {fsub.title}
+                              </div>
+                              <div className="text-[10px] text-[var(--muted)] truncate">
+                                {fsub.subtitle}
+                              </div>
+                            </div>
+                          </div>
+
+                          {fsub.badge !== undefined && (
+                            <span
+                              className={`text-[9px] font-mono px-1.5 py-0.2 rounded font-bold shrink-0 ml-1 ${
+                                isFSubActive
+                                  ? "bg-[var(--collab-mostarda)] text-black"
+                                  : "bg-[var(--card)] text-[var(--muted)] border border-[var(--card-border)]"
+                              }`}
+                            >
+                              {fsub.badge}
                             </span>
                           )}
                         </button>

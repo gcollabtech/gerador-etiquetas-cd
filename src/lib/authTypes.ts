@@ -6,6 +6,7 @@ export type ModulePermission =
   | "rastreamento"
   | "etiquetas"
   | "etiquetas_produto"
+  | "fiscal"
   | "usuarios"
   | "configuracoes";
 

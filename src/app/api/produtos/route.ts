@@ -152,6 +152,22 @@ export async function PUT(req: NextRequest) {
       descricao: item.descricao,
       ean: item.ean ?? "",
       barra: item.barra ?? "",
+      ncm: item.ncm,
+      cest: item.cest,
+      cfop_padrao: item.cfop_padrao,
+      unidade_medida: item.unidade_medida,
+      origem_mercadoria: item.origem_mercadoria,
+      cst_csosn_icms: item.cst_csosn_icms,
+      aliq_icms: item.aliq_icms,
+      cst_ipi: item.cst_ipi,
+      aliq_ipi: item.aliq_ipi,
+      cst_pis: item.cst_pis,
+      aliq_pis: item.aliq_pis,
+      cst_cofins: item.cst_cofins,
+      aliq_cofins: item.aliq_cofins,
+      valor_unitario_ultima_compra: item.valor_unitario_ultima_compra,
+      fornecedor_id: item.fornecedor_id,
+      fornecedor_nome: item.fornecedor_nome,
     });
 
     return NextResponse.json(

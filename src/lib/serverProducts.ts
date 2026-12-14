@@ -71,7 +71,7 @@ function readLocalProducts(): Produto[] {
 }
 
 function toDbRow(p: Produto): Record<string, any> {
-  return {
+  const row: Record<string, any> = {
     id: p.id || crypto.randomUUID(),
     cod_produto: String(p.cod_produto || "").trim().toUpperCase(),
     descricao: String(p.descricao || "").trim().toUpperCase(),
@@ -79,6 +79,27 @@ function toDbRow(p: Produto): Record<string, any> {
     barra: p.barra ? String(p.barra).trim().toUpperCase() : null,
     updated_at: new Date().toISOString(),
   };
+
+  if (p.ncm !== undefined) row.ncm = p.ncm || null;
+  if (p.cest !== undefined) row.cest = p.cest || null;
+  if (p.cfop_padrao !== undefined) row.cfop_padrao = p.cfop_padrao || null;
+  if (p.unidade_medida !== undefined) row.unidade_medida = p.unidade_medida || null;
+  if (p.origem_mercadoria !== undefined) row.origem_mercadoria = p.origem_mercadoria || null;
+  if (p.cst_csosn_icms !== undefined) row.cst_csosn_icms = p.cst_csosn_icms || null;
+  if (p.aliq_icms !== undefined) row.aliq_icms = p.aliq_icms ?? null;
+  if (p.cst_ipi !== undefined) row.cst_ipi = p.cst_ipi || null;
+  if (p.aliq_ipi !== undefined) row.aliq_ipi = p.aliq_ipi ?? null;
+  if (p.cst_pis !== undefined) row.cst_pis = p.cst_pis || null;
+  if (p.aliq_pis !== undefined) row.aliq_pis = p.aliq_pis ?? null;
+  if (p.cst_cofins !== undefined) row.cst_cofins = p.cst_cofins || null;
+  if (p.aliq_cofins !== undefined) row.aliq_cofins = p.aliq_cofins ?? null;
+  if (p.valor_unitario_ultima_compra !== undefined) {
+    row.valor_unitario_ultima_compra = p.valor_unitario_ultima_compra ?? null;
+  }
+  if (p.fornecedor_id !== undefined) row.fornecedor_id = p.fornecedor_id || null;
+  if (p.fornecedor_nome !== undefined) row.fornecedor_nome = p.fornecedor_nome || null;
+
+  return row;
 }
 
 function fromDbRow(row: any): Produto {
@@ -88,6 +109,25 @@ function fromDbRow(row: any): Produto {
     descricao: String(row.descricao || ""),
     ean: row.ean ? String(row.ean) : "",
     barra: row.barra ? String(row.barra) : "",
+    ncm: row.ncm || undefined,
+    cest: row.cest || undefined,
+    cfop_padrao: row.cfop_padrao || undefined,
+    unidade_medida: row.unidade_medida || undefined,
+    origem_mercadoria: row.origem_mercadoria || undefined,
+    cst_csosn_icms: row.cst_csosn_icms || undefined,
+    aliq_icms: row.aliq_icms !== null && row.aliq_icms !== undefined ? Number(row.aliq_icms) : undefined,
+    cst_ipi: row.cst_ipi || undefined,
+    aliq_ipi: row.aliq_ipi !== null && row.aliq_ipi !== undefined ? Number(row.aliq_ipi) : undefined,
+    cst_pis: row.cst_pis || undefined,
+    aliq_pis: row.aliq_pis !== null && row.aliq_pis !== undefined ? Number(row.aliq_pis) : undefined,
+    cst_cofins: row.cst_cofins || undefined,
+    aliq_cofins: row.aliq_cofins !== null && row.aliq_cofins !== undefined ? Number(row.aliq_cofins) : undefined,
+    valor_unitario_ultima_compra:
+      row.valor_unitario_ultima_compra !== null && row.valor_unitario_ultima_compra !== undefined
+        ? Number(row.valor_unitario_ultima_compra)
+        : undefined,
+    fornecedor_id: row.fornecedor_id || undefined,
+    fornecedor_nome: row.fornecedor_nome || undefined,
     created_at: row.created_at || new Date().toISOString(),
     updated_at: row.updated_at,
   };
@@ -285,18 +325,32 @@ export async function updateProduct(
     descricao: nextDesc,
     ean: nextEan,
     barra: nextBarra,
+    ncm: updates.ncm !== undefined ? updates.ncm : current.ncm,
+    cest: updates.cest !== undefined ? updates.cest : current.cest,
+    cfop_padrao: updates.cfop_padrao !== undefined ? updates.cfop_padrao : current.cfop_padrao,
+    unidade_medida: updates.unidade_medida !== undefined ? updates.unidade_medida : current.unidade_medida,
+    origem_mercadoria: updates.origem_mercadoria !== undefined ? updates.origem_mercadoria : current.origem_mercadoria,
+    cst_csosn_icms: updates.cst_csosn_icms !== undefined ? updates.cst_csosn_icms : current.cst_csosn_icms,
+    aliq_icms: updates.aliq_icms !== undefined ? updates.aliq_icms : current.aliq_icms,
+    cst_ipi: updates.cst_ipi !== undefined ? updates.cst_ipi : current.cst_ipi,
+    aliq_ipi: updates.aliq_ipi !== undefined ? updates.aliq_ipi : current.aliq_ipi,
+    cst_pis: updates.cst_pis !== undefined ? updates.cst_pis : current.cst_pis,
+    aliq_pis: updates.aliq_pis !== undefined ? updates.aliq_pis : current.aliq_pis,
+    cst_cofins: updates.cst_cofins !== undefined ? updates.cst_cofins : current.cst_cofins,
+    aliq_cofins: updates.aliq_cofins !== undefined ? updates.aliq_cofins : current.aliq_cofins,
+    valor_unitario_ultima_compra:
+      updates.valor_unitario_ultima_compra !== undefined
+        ? updates.valor_unitario_ultima_compra
+        : current.valor_unitario_ultima_compra,
+    fornecedor_id: updates.fornecedor_id !== undefined ? updates.fornecedor_id : current.fornecedor_id,
+    fornecedor_nome: updates.fornecedor_nome !== undefined ? updates.fornecedor_nome : current.fornecedor_nome,
     updated_at: new Date().toISOString(),
   };
 
   const cfg = getSupabaseConfig();
   if (cfg) {
-    const patchPayload = {
-      cod_produto: updatedItem.cod_produto,
-      descricao: updatedItem.descricao,
-      ean: updatedItem.ean ? updatedItem.ean : "",
-      barra: updatedItem.barra ? updatedItem.barra : null,
-      updated_at: updatedItem.updated_at,
-    };
+    const patchPayload = toDbRow(updatedItem);
+    delete patchPayload.id;
     const res = await fetch(
       `${cfg.url}/rest/v1/produtos?id=eq.${encodeURIComponent(cleanId)}`,
       {
@@ -347,6 +401,7 @@ export async function bulkSaveProducts(products: Partial<Produto>[]): Promise<{ 
     const ean = p.ean ? String(p.ean).replace(/\D/g, "") : "";
     const barra = p.barra ? String(p.barra).trim().toUpperCase() : (!ean ? cod : "");
     dedupMap.set(cod, {
+      ...p,
       id: p.id || `prd-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
       cod_produto: cod,
       descricao: desc,
@@ -439,10 +494,27 @@ export interface SyncProductInput {
   descricao: string;
   ean?: string;
   barra?: string;
+  ncm?: string;
+  cest?: string;
+  cfop_padrao?: string;
+  unidade_medida?: string;
+  origem_mercadoria?: string;
+  cst_csosn_icms?: string;
+  aliq_icms?: number;
+  cst_ipi?: string;
+  aliq_ipi?: number;
+  cst_pis?: string;
+  aliq_pis?: number;
+  cst_cofins?: string;
+  aliq_cofins?: number;
+  valor_unitario_ultima_compra?: number;
+  fornecedor_id?: string | null;
+  fornecedor_nome?: string;
 }
 
 export interface SyncProductMatchInfo {
   status: "novo_cadastrado" | "existente";
+  produtoId?: string;
   codProdutoCadastro: string;
   eanCadastro?: string;
   barraCadastro?: string;
@@ -450,8 +522,9 @@ export interface SyncProductMatchInfo {
 
 /**
  * Garante que todos os produtos recebidos (XML NF-e, DANFE/ERP ou outros módulos WMS)
- * estejam registrados no Cadastro Único de Produtos (/api/produtos).
- * Produtos inexistentes são incluídos automaticamente; existentes são reaproveitados sem duplicar.
+ * estejam registrados no Cadastro Único de Produtos (/api/produtos) com seus dados fiscais.
+ * Produtos inexistentes são incluídos automaticamente; existentes recebem atualização dos
+ * campos fiscais (NCM, CEST, CFOP, impostos, fornecedor) sem duplicar o registro.
  */
 export async function syncMissingProductsToCatalog(items: SyncProductInput[]): Promise<{
   novosProdutos: Produto[];
@@ -461,8 +534,10 @@ export async function syncMissingProductsToCatalog(items: SyncProductInput[]): P
 }> {
   const existingProducts = await getProducts();
   const productsToCreate: Partial<Produto>[] = [];
+  const existingToEnrich = new Map<string, Partial<Produto>>();
   const pendingCreationKeys = new Set<string>();
   const statusMap = new Map<string, SyncProductMatchInfo>();
+  const pendingKeyToCod = new Map<string, string>();
   let produtosJaExistentes = 0;
 
   const findExisting = (codProduto: string, ean: string, barra: string): Produto | undefined => {
@@ -496,10 +571,39 @@ export async function syncMissingProductsToCatalog(items: SyncProductInput[]): P
       produtosJaExistentes++;
       statusMap.set(item.key, {
         status: "existente",
+        produtoId: existing.id,
         codProdutoCadastro: existing.cod_produto,
         eanCadastro: existing.ean || undefined,
         barraCadastro: existing.barra || undefined,
       });
+
+      // Atualiza dados fiscais associados ao produto já existente quando presentes no XML
+      const hasFiscalData = Boolean(
+        item.ncm || item.cest || item.cfop_padrao || item.cst_csosn_icms || item.fornecedor_id
+      );
+      if (hasFiscalData) {
+        existingToEnrich.set(existing.id, {
+          ncm: item.ncm || existing.ncm,
+          cest: item.cest || existing.cest,
+          cfop_padrao: item.cfop_padrao || existing.cfop_padrao,
+          unidade_medida: item.unidade_medida || existing.unidade_medida,
+          origem_mercadoria: item.origem_mercadoria ?? existing.origem_mercadoria,
+          cst_csosn_icms: item.cst_csosn_icms || existing.cst_csosn_icms,
+          aliq_icms: item.aliq_icms !== undefined ? item.aliq_icms : existing.aliq_icms,
+          cst_ipi: item.cst_ipi || existing.cst_ipi,
+          aliq_ipi: item.aliq_ipi !== undefined ? item.aliq_ipi : existing.aliq_ipi,
+          cst_pis: item.cst_pis || existing.cst_pis,
+          aliq_pis: item.aliq_pis !== undefined ? item.aliq_pis : existing.aliq_pis,
+          cst_cofins: item.cst_cofins || existing.cst_cofins,
+          aliq_cofins: item.aliq_cofins !== undefined ? item.aliq_cofins : existing.aliq_cofins,
+          valor_unitario_ultima_compra:
+            item.valor_unitario_ultima_compra !== undefined
+              ? item.valor_unitario_ultima_compra
+              : existing.valor_unitario_ultima_compra,
+          fornecedor_id: item.fornecedor_id || existing.fornecedor_id,
+          fornecedor_nome: item.fornecedor_nome || existing.fornecedor_nome,
+        });
+      }
     } else {
       const codFinal = cleanCod || `PRD-${Date.now().toString().slice(-5)}`;
       const barraFinal = validEan ? cleanBarra : cleanBarra || codFinal;
@@ -512,9 +616,26 @@ export async function syncMissingProductsToCatalog(items: SyncProductInput[]): P
           descricao: cleanDesc,
           ean: validEan,
           barra: barraFinal,
+          ncm: item.ncm,
+          cest: item.cest,
+          cfop_padrao: item.cfop_padrao,
+          unidade_medida: item.unidade_medida,
+          origem_mercadoria: item.origem_mercadoria,
+          cst_csosn_icms: item.cst_csosn_icms,
+          aliq_icms: item.aliq_icms,
+          cst_ipi: item.cst_ipi,
+          aliq_ipi: item.aliq_ipi,
+          cst_pis: item.cst_pis,
+          aliq_pis: item.aliq_pis,
+          cst_cofins: item.cst_cofins,
+          aliq_cofins: item.aliq_cofins,
+          valor_unitario_ultima_compra: item.valor_unitario_ultima_compra,
+          fornecedor_id: item.fornecedor_id,
+          fornecedor_nome: item.fornecedor_nome,
         });
       }
 
+      pendingKeyToCod.set(item.key, codFinal);
       statusMap.set(item.key, {
         status: "novo_cadastrado",
         codProdutoCadastro: codFinal,
@@ -528,6 +649,27 @@ export async function syncMissingProductsToCatalog(items: SyncProductInput[]): P
   if (productsToCreate.length > 0) {
     const savedResult = await bulkSaveProducts(productsToCreate);
     novosProdutos = savedResult.saved;
+
+    const savedByCod = new Map<string, Produto>();
+    for (const sp of novosProdutos) {
+      savedByCod.set(sp.cod_produto.trim().toUpperCase(), sp);
+    }
+    for (const [itemKey, cod] of pendingKeyToCod.entries()) {
+      const saved = savedByCod.get(cod.toUpperCase());
+      const info = statusMap.get(itemKey);
+      if (saved && info) {
+        info.produtoId = saved.id;
+      }
+    }
+  }
+
+  // Enriquecimento fiscal não-destrutivo de produtos já existentes
+  for (const [prodId, fiscalPatch] of existingToEnrich.entries()) {
+    try {
+      await updateProduct(prodId, fiscalPatch);
+    } catch (enrichErr) {
+      console.warn("Aviso ao atualizar dados fiscais do produto existente:", prodId, enrichErr);
+    }
   }
 
   return {

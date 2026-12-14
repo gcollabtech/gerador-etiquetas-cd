@@ -4,6 +4,23 @@ export interface Produto {
   descricao: string; // Descrição do produto
   ean?: string; // Código de barras EAN-13 / GTIN numérico
   barra?: string; // Código de barras alfanumérico (Code 128 / interno)
+  // Dados Fiscais & Tributários associados ao produto (importados de XML ou editados manualmente)
+  ncm?: string;
+  cest?: string;
+  cfop_padrao?: string;
+  unidade_medida?: string;
+  origem_mercadoria?: string;
+  cst_csosn_icms?: string;
+  aliq_icms?: number;
+  cst_ipi?: string;
+  aliq_ipi?: number;
+  cst_pis?: string;
+  aliq_pis?: number;
+  cst_cofins?: string;
+  aliq_cofins?: number;
+  valor_unitario_ultima_compra?: number;
+  fornecedor_id?: string | null;
+  fornecedor_nome?: string;
   created_at?: string;
   updated_at?: string;
 }

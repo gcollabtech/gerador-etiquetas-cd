@@ -38,6 +38,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Receipt,
 } from "lucide-react";
 
 interface UsersPortalViewProps {
@@ -137,6 +138,7 @@ export function UsersPortalView({ currentUser }: UsersPortalViewProps) {
         "rastreamento",
         "etiquetas",
         "etiquetas_produto",
+        "fiscal",
         "usuarios",
         "configuracoes",
       ]);
@@ -147,12 +149,14 @@ export function UsersPortalView({ currentUser }: UsersPortalViewProps) {
         "rastreamento",
         "etiquetas",
         "etiquetas_produto",
+        "fiscal",
       ]);
     } else if (role === "operador") {
       setFormPermissions([
         "dashboard",
         "etiquetas",
         "etiquetas_produto",
+        "fiscal",
         "wms",
       ]);
     } else if (role === "visualizador") {
@@ -160,6 +164,7 @@ export function UsersPortalView({ currentUser }: UsersPortalViewProps) {
         "dashboard",
         "etiquetas",
         "etiquetas_produto",
+        "fiscal",
         "rastreamento",
       ]);
     }
@@ -296,7 +301,8 @@ export function UsersPortalView({ currentUser }: UsersPortalViewProps) {
     wms: { label: "WMS", icon: Boxes },
     rastreamento: { label: "Rastreamento", icon: Truck },
     etiquetas: { label: "Etiquetas CD", icon: Barcode },
-    etiquetas_produto: { label: "Etiquetas Produto (EAN-13)", icon: Tag },
+    etiquetas_produto: { label: "Produtos (Cadastro Único)", icon: Tag },
+    fiscal: { label: "Fiscal & Fornecedores", icon: Receipt },
     usuarios: { label: "Usuários", icon: Users },
     configuracoes: { label: "Configurações", icon: Settings },
   };
@@ -842,14 +848,20 @@ export function UsersPortalView({ currentUser }: UsersPortalViewProps) {
                         icon: Tag,
                       },
                       {
+                        key: "fiscal",
+                        label: "5. Fiscal & Fornecedores",
+                        desc: "Notas Fiscais XML, impostos por item, tributação e fornecedores",
+                        icon: Receipt,
+                      },
+                      {
                         key: "usuarios",
-                        label: "5. Gestão de Usuários",
+                        label: "6. Gestão de Usuários",
                         desc: "Controle de cadastros e permissões",
                         icon: Users,
                       },
                       {
                         key: "configuracoes",
-                        label: "6. Configurações Gerais",
+                        label: "7. Configurações Gerais",
                         desc: "Preferências de sistema e unidade de CD",
                         icon: Settings,
                       },

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { Sidebar, PortalTopic, WmsSubTab, ProductSubTab } from "@/components/Sidebar";
+import { Sidebar, PortalTopic, WmsSubTab, ProductSubTab, FiscalSubTab } from "@/components/Sidebar";
 import { ConfigPanel } from "@/components/ConfigPanel";
 import { GenerationSummaryCard } from "@/components/GenerationSummaryCard";
 import { LabelPreview } from "@/components/LabelPreview";
@@ -19,7 +19,9 @@ import { WmsPortalView } from "@/components/WmsPortalView";
 import { TrackingPortalView } from "@/components/TrackingPortalView";
 import { GeneralSettingsPortalView } from "@/components/GeneralSettingsPortalView";
 import { ProductBarcodeView } from "@/components/ProductBarcodeView";
+import { FiscalPortalView } from "@/components/FiscalPortalView";
 import { fetchProductsApi } from "@/lib/productService";
+import { fetchFiscalNotasApi, fetchFornecedoresApi } from "@/lib/fiscalService";
 
 import { getCurrentSession, logout, hasPermission, getUsers, syncUsersFromServer } from "@/lib/authService";
 import { AuthSession, MainPortalModule } from "@/lib/authTypes";
@@ -80,6 +82,9 @@ export default function Home() {
   const [activeWmsTab, setActiveWmsTab] = useState<WmsSubTab>("janelas");
   const [activeProductTab, setActiveProductTab] = useState<ProductSubTab>("catalogo");
   const [totalProducts, setTotalProducts] = useState<number | undefined>(undefined);
+  const [activeFiscalTab, setActiveFiscalTab] = useState<FiscalSubTab>("notas");
+  const [totalFiscalNotas, setTotalFiscalNotas] = useState<number | undefined>(undefined);
+  const [totalFornecedores, setTotalFornecedores] = useState<number | undefined>(undefined);
   const [productsRefreshKey, setProductsRefreshKey] = useState(0);
   const [productInitialSearch, setProductInitialSearch] = useState<string>("");
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -145,6 +150,12 @@ export default function Home() {
     syncHistoryFromServer().then((latest) => setHistory(latest));
     fetchProductsApi()
       .then((list) => setTotalProducts(list.length))
+      .catch(() => {});
+    fetchFiscalNotasApi()
+      .then((list) => setTotalFiscalNotas(list.length))
+      .catch(() => {});
+    fetchFornecedoresApi()
+      .then((list) => setTotalFornecedores(list.length))
       .catch(() => {});
 
     // Recupera os últimos parâmetros parametrizados pelo usuário
@@ -330,12 +341,16 @@ export default function Home() {
       title: "4. Produtos — Cadastro Único",
       subtitle: "Catálogo centralizado do portal: incluir, alterar, excluir, importar Excel e imprimir etiquetas",
     },
+    fiscal: {
+      title: "5. Módulo Fiscal & Fornecedores",
+      subtitle: "Escrituração de XMLs NF-e, impostos por item, tributação de produtos e cadastro de fornecedores",
+    },
     usuarios: {
-      title: "5. Gestão de Usuários e Permissões",
+      title: "6. Gestão de Usuários e Permissões",
       subtitle: "Controle de perfis, concessão granular por módulo e status de acesso",
     },
     configuracoes: {
-      title: "6. Configurações Gerais do Sistema",
+      title: "7. Configurações Gerais do Sistema",
       subtitle: "Parâmetros do Centro de Distribuição, preferências de impressão e tema",
     },
   };
@@ -395,6 +410,25 @@ export default function Home() {
     },
   };
 
+  const fiscalTabTitles: Record<FiscalSubTab, { title: string; subtitle: string }> = {
+    notas: {
+      title: "1. Notas Fiscais Eletrônicas (XML)",
+      subtitle: "Consulte NF-es importadas, totais de impostos (ICMS, ST, IPI, PIS, COFINS) e itens",
+    },
+    importar: {
+      title: "2. Importar XML NF-e",
+      subtitle: "Grave automaticamente Fornecedor, Produtos (com tributação) e Dados Fiscais completos",
+    },
+    fornecedores: {
+      title: "3. Cadastro de Fornecedores",
+      subtitle: "Fornecedores emitentes dos XMLs e cadastro manual completo",
+    },
+    tributacao: {
+      title: "4. Tributação por Produto",
+      subtitle: "NCM, CEST, CFOP, Origem e alíquotas de impostos vinculadas a cada produto",
+    },
+  };
+
   if (isAuthChecking) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--background)] text-[var(--foreground)]">
@@ -434,6 +468,13 @@ export default function Home() {
             setActiveModule("etiquetas_produto");
           }}
           totalProducts={totalProducts}
+          activeFiscalTab={activeFiscalTab}
+          onSelectFiscalTab={(tab) => {
+            setActiveFiscalTab(tab);
+            setActiveModule("fiscal");
+          }}
+          totalFiscalNotas={totalFiscalNotas}
+          totalFornecedores={totalFornecedores}
           currentUser={session.user}
           onLogout={handleLogout}
           totalGenerated={addresses.length}
@@ -481,6 +522,14 @@ export default function Home() {
                       </span>
                     </>
                   )}
+                  {activeModule === "fiscal" && (
+                    <>
+                      <ChevronRight size={12} />
+                      <span className="text-[var(--collab-mostarda)] truncate font-semibold">
+                        {fiscalTabTitles[activeFiscalTab].title}
+                      </span>
+                    </>
+                  )}
                   {activeModule === "wms" && (
                     <>
                       <ChevronRight size={12} />
@@ -525,6 +574,8 @@ export default function Home() {
                     ? topicTitles[activeTopic].title
                     : activeModule === "etiquetas_produto"
                     ? `Produtos: ${productTabTitles[activeProductTab].title}`
+                    : activeModule === "fiscal"
+                    ? `Fiscal: ${fiscalTabTitles[activeFiscalTab].title}`
                     : activeModule === "wms"
                     ? activeWmsTab === "recebimento"
                       ? "WMS: Módulo 02 — Recebimento de Mercadorias (DANFE / Físico / Quarentena)"
@@ -658,6 +709,12 @@ export default function Home() {
                       .then((list) => setTotalProducts(list.length))
                       .catch(() => {});
                   }
+                  fetchFiscalNotasApi()
+                    .then((list) => setTotalFiscalNotas(list.length))
+                    .catch(() => {});
+                  fetchFornecedoresApi()
+                    .then((list) => setTotalFornecedores(list.length))
+                    .catch(() => {});
                   setProductsRefreshKey((k) => k + 1);
                 }}
                 currentUser={session.user}
@@ -671,6 +728,22 @@ export default function Home() {
                 onProductsCountChange={setTotalProducts}
                 refreshKey={productsRefreshKey}
                 initialSearch={productInitialSearch}
+              />
+            ) : activeModule === "fiscal" ? (
+              <FiscalPortalView
+                activeSubTab={activeFiscalTab}
+                onSelectSubTab={setActiveFiscalTab}
+                onCountsChange={(counts) => {
+                  if (counts.notas !== undefined) setTotalFiscalNotas(counts.notas);
+                  if (counts.fornecedores !== undefined) setTotalFornecedores(counts.fornecedores);
+                  if (counts.produtos !== undefined) setTotalProducts(counts.produtos);
+                }}
+                onNavigateToProducts={(searchSku) => {
+                  setProductInitialSearch(searchSku || "");
+                  setProductsRefreshKey((k) => k + 1);
+                  setActiveProductTab("catalogo");
+                  setActiveModule("etiquetas_produto");
+                }}
               />
             ) : activeModule === "usuarios" ? (
               <UsersPortalView currentUser={session.user} />

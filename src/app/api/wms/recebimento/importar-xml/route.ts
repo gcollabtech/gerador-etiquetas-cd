@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseNfeXml, buildErpNfeFromXml } from "@/lib/nfeXmlParser";
-import { syncMissingProductsToCatalog } from "@/lib/serverProducts";
+import { processAndPersistNfeXml } from "@/lib/serverFiscalPipeline";
 import { getRecebimentos } from "@/lib/serverRecebimento";
 
 export const dynamic = "force-dynamic";
@@ -85,32 +85,43 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 4. Sincronização automática com o Cadastro Único de Produtos (/api/produtos)
-    const syncResult = await syncMissingProductsToCatalog(
-      parsed.itens.map((item) => ({
-        key: String(item.nItem),
-        cod_produto: item.cod_produto,
-        descricao: item.descricao,
-        ean: item.ean,
-        barra: item.barra,
-      }))
-    );
-
-    const { novosProdutos: novosSalvos, produtosJaExistentes, totalCatalogo, statusMap } = syncResult;
+    // 4. Pipeline unificado: Fornecedor + Cadastro Único de Produtos (com dados fiscais) + Módulo Fiscal (NF-e e Impostos)
+    const unified = await processAndPersistNfeXml(xmlContent, nomeArquivo);
+    const {
+      novosProdutos: novosSalvos,
+      produtosJaExistentes,
+      totalCatalogo,
+      statusMap,
+      fornecedor,
+      fornecedorNovo,
+      fiscalNota,
+    } = unified;
     const nfe = buildErpNfeFromXml(parsed, statusMap);
 
     const msgCadastro =
       novosSalvos.length > 0
-        ? `${novosSalvos.length} novo(s) produto(s) lançado(s) no Cadastro Único de Produtos e ${produtosJaExistentes} já existente(s).`
-        : `Todos os ${produtosJaExistentes} item(ns) já estavam cadastrados no Cadastro Único de Produtos.`;
+        ? `${novosSalvos.length} novo(s) produto(s) lançado(s) no Cadastro Único e ${produtosJaExistentes} já existente(s).`
+        : `Todos os ${produtosJaExistentes} item(ns) já estavam cadastrados no Cadastro Único.`;
+    const msgFiscal = fornecedor
+      ? ` Dados fiscais da NF-e e fornecedor (${fornecedorNovo ? "novo" : "atualizado"}) gravados no Módulo Fiscal.`
+      : " Dados fiscais da NF-e gravados no Módulo Fiscal.";
 
     return NextResponse.json(
       {
         sucesso: true,
         origem: "xml",
         nomeArquivo,
-        mensagem: `XML da NF-e ${nfe.numero_nfe} importado com sucesso! ${msgCadastro}`,
+        mensagem: `XML da NF-e ${nfe.numero_nfe} importado com sucesso! ${msgCadastro}${msgFiscal}`,
         nfe,
+        fiscalNotaId: fiscalNota.id,
+        fornecedor: fornecedor
+          ? {
+              id: fornecedor.id,
+              cnpj_cpf: fornecedor.cnpj_cpf,
+              razao_social: fornecedor.razao_social,
+              novo: fornecedorNovo,
+            }
+          : undefined,
         resumoProdutos: {
           totalItensXml: parsed.itens.length,
           produtosNovosCadastrados: novosSalvos.length,
