@@ -12,10 +12,12 @@ import {
   ErpNfeInfo,
   ERP_SIMULADOR_NFES,
   TarefaArmazenagem,
+  XmlImportProdutosResumo,
 } from "@/lib/wmsRecebimentoTypes";
 import {
   fetchRecebimentosApi,
   consultarErpNfeApi,
+  importarXmlNfeApi,
   salvarRecebimentoApi,
   finalizarRecebimentoApi,
   processarBipagemItem,
@@ -81,15 +83,22 @@ export function WmsRecebimentoView({
   // Recebimento ativo em conferência
   const [activeRecebimento, setActiveRecebimento] = useState<RecebimentoNfe | null>(null);
 
-  // Estados do Leitor DANFE
+  // Estados do Leitor DANFE & Importação de XML
   const [chaveDanfeInput, setChaveDanfeInput] = useState("");
   const [isConsultingErp, setIsConsultingErp] = useState(false);
+  const [isImportingXml, setIsImportingXml] = useState(false);
+  const [isDraggingXml, setIsDraggingXml] = useState(false);
+  const [selectedXmlFileName, setSelectedXmlFileName] = useState<string | null>(null);
+  const xmlFileInputRef = useRef<HTMLInputElement>(null);
   const [erpResult, setErpResult] = useState<{
     sucesso: boolean;
     mensagem: string;
     nfe?: ErpNfeInfo;
     bloqueio?: boolean;
     motivo_bloqueio?: string;
+    origem?: "erp" | "xml";
+    nomeArquivo?: string;
+    resumoProdutos?: XmlImportProdutosResumo;
   } | null>(null);
   const [docaDesignada, setDocaDesignada] = useState("Doca 01");
   const [isCameraActive, setIsCameraActive] = useState(false);
@@ -165,9 +174,10 @@ export function WmsRecebimentoView({
 
     setIsConsultingErp(true);
     setErpResult(null);
+    setSelectedXmlFileName(null);
     try {
       const result = await consultarErpNfeApi(chave);
-      setErpResult(result);
+      setErpResult({ ...result, origem: "erp" });
       if (result.sucesso) {
         setToastMsg({ text: result.mensagem, type: "success" });
       } else {
@@ -179,13 +189,69 @@ export function WmsRecebimentoView({
         mensagem: err.message || "Erro de comunicação com o ERP.",
         bloqueio: true,
         motivo_bloqueio: "Falha de conexão com a API do ERP.",
+        origem: "erp",
       });
     } finally {
       setIsConsultingErp(false);
     }
   };
 
-  // ── Iniciar Recebimento após Validação do ERP ──────────────────────────
+  // ── Importação de Arquivo XML NF-e + Cadastro Automático de Novos Produtos ──
+  const handleImportarArquivoXml = async (file: File) => {
+    setIsImportingXml(true);
+    setErpResult(null);
+    setSelectedXmlFileName(file.name);
+
+    try {
+      const result = await importarXmlNfeApi(file);
+      setErpResult({
+        ...result,
+        origem: "xml",
+        nomeArquivo: result.nomeArquivo || file.name,
+      });
+
+      if (result.sucesso && result.nfe) {
+        setChaveDanfeInput(result.nfe.chave_nfe);
+        setToastMsg({ text: result.mensagem, type: "success" });
+      } else {
+        setToastMsg({ text: result.mensagem || "Erro ao importar arquivo XML.", type: "error" });
+      }
+    } catch (err: any) {
+      const msg = err.message || "Erro ao processar arquivo XML da NF-e.";
+      setErpResult({
+        sucesso: false,
+        mensagem: msg,
+        bloqueio: true,
+        motivo_bloqueio: msg,
+        origem: "xml",
+        nomeArquivo: file.name,
+      });
+      setToastMsg({ text: msg, type: "error" });
+    } finally {
+      setIsImportingXml(false);
+      if (xmlFileInputRef.current) {
+        xmlFileInputRef.current.value = "";
+      }
+    }
+  };
+
+  const handleXmlInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      handleImportarArquivoXml(file);
+    }
+  };
+
+  const handleXmlDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingXml(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      handleImportarArquivoXml(file);
+    }
+  };
+
+  // ── Iniciar Recebimento após Validação do ERP ou Importação XML ────────
   const handleIniciarRecebimento = async () => {
     if (!erpResult?.nfe || !erpResult.sucesso) return;
 
@@ -206,7 +272,10 @@ export function WmsRecebimentoView({
       operador_nome: currentUser?.name || "Operador CD",
       data_inicio: new Date().toISOString(),
       erp_status: "validado",
-      erp_protocolo: `ERP-OK-${Date.now().toString().slice(-5)}`,
+      erp_protocolo:
+        erpResult.origem === "xml"
+          ? `XML-OK-${Date.now().toString().slice(-5)}`
+          : `ERP-OK-${Date.now().toString().slice(-5)}`,
       itens: nfe.itens.map((it, idx) => ({
         id: `it-${Date.now()}-${idx}`,
         cod_produto: it.cod_produto,
@@ -219,9 +288,12 @@ export function WmsRecebimentoView({
         qtd_caixas_recebidas: 0,
         unidade_medida: it.unidade_medida,
         lote: it.lote_sugerido,
-        data_validade: new Date(Date.now() + it.validade_meses * 30 * 24 * 3600 * 1000)
-          .toISOString()
-          .slice(0, 10),
+        data_fabricacao: it.data_fabricacao,
+        data_validade:
+          it.data_validade ||
+          new Date(Date.now() + it.validade_meses * 30 * 24 * 3600 * 1000)
+            .toISOString()
+            .slice(0, 10),
         endereco_destino: it.endereco_sugerido,
         status_conferencia: "pendente",
       })),
@@ -486,7 +558,19 @@ export function WmsRecebimentoView({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("leitor_danfe");
+                setTimeout(() => xmlFileInputRef.current?.click(), 80);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--background)] border border-[var(--collab-mostarda)]/50 hover:bg-[var(--collab-mostarda)]/10 text-[var(--foreground)] text-xs font-bold shadow-sm transition-all cursor-pointer"
+            >
+              <Upload size={15} className="text-[var(--collab-mostarda)]" />
+              <span>Importar XML NF-e</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setActiveTab("leitor_danfe")}
@@ -526,7 +610,7 @@ export function WmsRecebimentoView({
             }`}
           >
             <ScanBarcode size={15} />
-            <span>2. Leitor DANFE & ERP</span>
+            <span>2. Leitor DANFE &amp; Importar XML</span>
             {erpResult?.sucesso && (
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             )}
@@ -742,10 +826,88 @@ export function WmsRecebimentoView({
       )}
 
       {/* ───────────────────────────────────────────────────────────────── */}
-      {/* SUB-ABA 2: LEITOR DANFE & VALIDAÇÃO COM O ERP                     */}
+      {/* SUB-ABA 2: LEITOR DANFE, IMPORTAÇÃO XML & VALIDAÇÃO COM O ERP     */}
       {/* ───────────────────────────────────────────────────────────────── */}
       {activeTab === "leitor_danfe" && (
         <div className="space-y-6">
+          {/* Card 1: Importação de Arquivo XML NF-e + Cadastro Automático de Produtos */}
+          <div className="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-6 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--card-border)] pb-4">
+              <div>
+                <h2 className="font-heading font-bold text-base text-[var(--foreground)] flex items-center gap-2">
+                  <Upload className="text-[var(--collab-mostarda)]" size={20} />
+                  <span>Importação de Nota Fiscal por Arquivo XML (NF-e)</span>
+                </h2>
+                <p className="text-xs text-[var(--muted)] mt-0.5">
+                  Carregue o arquivo <code className="font-mono font-bold">.xml</code> da NF-e para extrair os itens automaticamente e incluir novos produtos no catálogo quando ainda não estiverem cadastrados.
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/30 w-fit">
+                Validação &amp; Cadastro Automático de Produtos
+              </span>
+            </div>
+
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingXml(true);
+              }}
+              onDragLeave={() => setIsDraggingXml(false)}
+              onDrop={handleXmlDrop}
+              onClick={() => !isImportingXml && xmlFileInputRef.current?.click()}
+              className={`border-2 border-dashed rounded-2xl p-6 text-center transition-all cursor-pointer ${
+                isDraggingXml
+                  ? "border-[var(--collab-mostarda)] bg-[var(--collab-mostarda)]/10"
+                  : "border-[var(--card-border)] hover:border-[var(--collab-mostarda)] bg-[var(--background)]/70"
+              }`}
+            >
+              <input
+                ref={xmlFileInputRef}
+                type="file"
+                accept=".xml,application/xml,text/xml"
+                onChange={handleXmlInputChange}
+                className="hidden"
+              />
+              {isImportingXml ? (
+                <div className="py-3 space-y-2">
+                  <RefreshCw size={28} className="mx-auto text-[var(--collab-mostarda)] animate-spin" />
+                  <p className="text-xs font-bold text-[var(--foreground)]">
+                    Processando XML e validando cadastro de produtos...
+                  </p>
+                  {selectedXmlFileName && (
+                    <p className="text-[11px] font-mono text-[var(--muted)]">{selectedXmlFileName}</p>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="w-12 h-12 rounded-2xl bg-[var(--collab-mostarda)]/15 border border-[var(--collab-mostarda)]/30 text-[var(--collab-mostarda)] flex items-center justify-center mx-auto">
+                    <FileText size={22} />
+                  </div>
+                  <div>
+                    <p className="text-xs sm:text-sm font-bold text-[var(--foreground)]">
+                      Arraste e solte o arquivo XML da NF-e aqui ou clique para selecionar
+                    </p>
+                    <p className="text-[11px] text-[var(--muted)] mt-0.5">
+                      Compatível com XML NF-e padrão SEFAZ (3.10 / 4.00) • Extrai fornecedor, chave, quantidades, EAN/GTIN, lote e validade.
+                    </p>
+                  </div>
+                  <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--collab-mostarda)] text-[#080808] text-xs font-bold shadow-sm">
+                      <Upload size={14} />
+                      <span>Selecionar Arquivo .XML</span>
+                    </span>
+                    {selectedXmlFileName && erpResult?.origem === "xml" && (
+                      <span className="text-[11px] font-mono text-[var(--muted)] bg-[var(--card)] px-2.5 py-1 rounded-lg border border-[var(--card-border)]">
+                        Último arquivo: {selectedXmlFileName}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Card 2: Leitura de DANFE 44 Dígitos */}
           <div className="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-6 shadow-sm space-y-6">
             <div className="border-b border-[var(--card-border)] pb-4">
               <h2 className="font-heading font-bold text-base text-[var(--foreground)] flex items-center gap-2">
@@ -968,50 +1130,106 @@ export function WmsRecebimentoView({
                     </div>
                   </div>
 
+                  {/* Resumo de Validação / Cadastro Automático de Produtos (Importação XML) */}
+                  {erpResult.origem === "xml" && erpResult.resumoProdutos && (
+                    <div className="p-4 rounded-xl bg-emerald-500/5 border border-emerald-500/25 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-bold text-[var(--foreground)] flex items-center gap-2">
+                          <Sparkles size={15} className="text-[var(--collab-mostarda)]" />
+                          <span>Sincronização com o Cadastro de Produtos (via XML {erpResult.nomeArquivo || "NF-e"})</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                          <span className="px-2.5 py-0.5 rounded-full bg-[var(--background)] border border-[var(--card-border)] text-[var(--foreground)]">
+                            {erpResult.resumoProdutos.totalItensXml} item(ns) no XML
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-500">
+                            +{erpResult.resumoProdutos.produtosNovosCadastrados} novo(s) cadastrado(s)
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-500">
+                            {erpResult.resumoProdutos.produtosJaExistentes} já existente(s)
+                          </span>
+                        </div>
+                      </div>
+
+                      {erpResult.resumoProdutos.novosProdutos.length > 0 && (
+                        <div className="text-[11px] text-[var(--muted)]">
+                          <strong className="text-[var(--foreground)]">Produtos incluídos automaticamente no catálogo:</strong>{" "}
+                          {erpResult.resumoProdutos.novosProdutos
+                            .map((p) => `${p.cod_produto} — ${p.descricao}`)
+                            .join(" • ")}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Itens carregados com Fator de Conversão */}
                   <div className="border border-[var(--card-border)] rounded-xl overflow-hidden">
                     <div className="p-3 bg-[var(--background)] border-b border-[var(--card-border)] font-bold text-xs text-[var(--foreground)] flex items-center justify-between">
                       <span>Itens Fiscais Carregados ({erpResult.nfe.itens.length} produtos):</span>
                       <span className="text-[11px] text-[var(--muted)] font-normal">
-                        Fatores de conversão e caixas master mapeados
+                        {erpResult.origem === "xml"
+                          ? "Itens extraídos do XML com validação automática no cadastro"
+                          : "Fatores de conversão e caixas master mapeados"}
                       </span>
                     </div>
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-[var(--background)]/60 text-[var(--muted)] uppercase font-semibold">
-                        <tr>
-                          <th className="py-2.5 px-3">Código / SKU</th>
-                          <th className="py-2.5 px-3">Descrição</th>
-                          <th className="py-2.5 px-3">Qtd NF</th>
-                          <th className="py-2.5 px-3">Caixa Master / Fator</th>
-                          <th className="py-2.5 px-3">Endereço CD</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--card-border)]">
-                        {erpResult.nfe.itens.map((it, idx) => (
-                          <tr key={idx} className="hover:bg-[var(--secondary)]/30">
-                            <td className="py-2.5 px-3 font-mono font-bold">{it.cod_produto}</td>
-                            <td className="py-2.5 px-3 font-semibold text-[var(--foreground)]">
-                              {it.descricao}
-                            </td>
-                            <td className="py-2.5 px-3 font-mono font-bold">
-                              {it.qtd_nota} {it.unidade_medida}
-                            </td>
-                            <td className="py-2.5 px-3">
-                              {it.codigo_caixa_master ? (
-                                <span className="px-2 py-0.5 rounded bg-[var(--collab-mostarda)]/15 text-[var(--collab-mostarda)] border border-[var(--collab-mostarda)]/30 font-mono font-bold text-[11px]">
-                                  {it.fator_conversao} un / CX
-                                </span>
-                              ) : (
-                                <span className="text-[var(--muted)] font-mono text-[11px]">Unid. Avulsa</span>
-                              )}
-                            </td>
-                            <td className="py-2.5 px-3 font-mono font-bold text-cyan-400">
-                              {it.endereco_sugerido}
-                            </td>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[var(--background)]/60 text-[var(--muted)] uppercase font-semibold">
+                          <tr>
+                            <th className="py-2.5 px-3">Código / SKU</th>
+                            <th className="py-2.5 px-3">Descrição &amp; EAN/Barra</th>
+                            <th className="py-2.5 px-3">Cadastro</th>
+                            <th className="py-2.5 px-3">Qtd NF</th>
+                            <th className="py-2.5 px-3">Caixa Master / Fator</th>
+                            <th className="py-2.5 px-3">Endereço CD</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--card-border)]">
+                          {erpResult.nfe.itens.map((it, idx) => (
+                            <tr key={idx} className="hover:bg-[var(--secondary)]/30">
+                              <td className="py-2.5 px-3 font-mono font-bold">{it.cod_produto}</td>
+                              <td className="py-2.5 px-3">
+                                <div className="font-semibold text-[var(--foreground)]">
+                                  {it.descricao}
+                                </div>
+                                <div className="text-[10px] font-mono text-[var(--muted)] mt-0.5">
+                                  EAN/Barra: {it.ean || it.barra || "—"}
+                                  {it.ncm ? ` • NCM: ${it.ncm}` : ""}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 whitespace-nowrap">
+                                {it.produto_status === "novo_cadastrado" ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
+                                    <Sparkles size={11} />
+                                    Novo (Cadastrado)
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/10 text-blue-500 border border-blue-500/30">
+                                    <CheckCircle2 size={11} />
+                                    Já Cadastrado
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
+                                {it.qtd_nota} {it.unidade_medida}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {it.codigo_caixa_master ? (
+                                  <span className="px-2 py-0.5 rounded bg-[var(--collab-mostarda)]/15 text-[var(--collab-mostarda)] border border-[var(--collab-mostarda)]/30 font-mono font-bold text-[11px]">
+                                    {it.fator_conversao} un / CX
+                                  </span>
+                                ) : (
+                                  <span className="text-[var(--muted)] font-mono text-[11px]">Unid. Avulsa</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 font-mono font-bold text-cyan-500 whitespace-nowrap">
+                                {it.endereco_sugerido}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
 
                   <div className="flex justify-end pt-2">

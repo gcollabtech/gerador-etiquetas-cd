@@ -223,13 +223,32 @@ export interface ErpNfeInfo {
     cod_produto: string;
     descricao: string;
     ean: string;
+    barra?: string;
     codigo_caixa_master?: string;
     fator_conversao: number;
     qtd_nota: number;
     unidade_medida: string;
     lote_sugerido: string;
     validade_meses: number;
+    data_fabricacao?: string;
+    data_validade?: string;
     endereco_sugerido: string;
+    ncm?: string;
+    valor_unitario?: number;
+    produto_status?: "novo_cadastrado" | "existente";
+  }[];
+}
+
+export interface XmlImportProdutosResumo {
+  totalItensXml: number;
+  produtosNovosCadastrados: number;
+  produtosJaExistentes: number;
+  novosProdutos: {
+    id: string;
+    cod_produto: string;
+    descricao: string;
+    ean?: string;
+    barra?: string;
   }[];
 }
 

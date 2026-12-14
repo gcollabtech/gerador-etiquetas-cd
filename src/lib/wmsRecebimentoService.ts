@@ -5,6 +5,7 @@ import {
   DivergenciaTipo,
   ErpNfeInfo,
   NfStatus,
+  XmlImportProdutosResumo,
 } from "./wmsRecebimentoTypes";
 
 export async function fetchRecebimentosApi(filters?: {
@@ -35,6 +36,34 @@ export async function consultarErpNfeApi(chaveNfe: string): Promise<{
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chaveNfe }),
+  });
+
+  const json = await res.json();
+  return json;
+}
+
+/**
+ * Envia arquivo XML de NF-e para o servidor, valida duplicidade/status,
+ * verifica quais itens já existem no cadastro de produtos e cadastra
+ * automaticamente os novos produtos antes de liberar a conferência na doca.
+ */
+export async function importarXmlNfeApi(file: File): Promise<{
+  sucesso: boolean;
+  mensagem: string;
+  nfe?: ErpNfeInfo;
+  bloqueio?: boolean;
+  motivo_bloqueio?: string;
+  codigo_erro?: string;
+  origem?: "xml";
+  nomeArquivo?: string;
+  resumoProdutos?: XmlImportProdutosResumo;
+}> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const res = await fetch("/api/wms/recebimento/importar-xml", {
+    method: "POST",
+    body: formData,
   });
 
   const json = await res.json();
