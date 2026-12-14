@@ -20,6 +20,8 @@ import {
   downloadProductExcelTemplate,
   parseProductsExcel,
   fetchProductsApi,
+  createProductApi,
+  updateProductApi,
   saveProductsBatchApi,
   deleteProductApi,
   deleteProductsApi,
@@ -53,12 +55,31 @@ import {
   Calendar,
   Binary,
   Hash,
+  Pencil,
+  Save,
+  Package,
+  PlusCircle,
 } from "lucide-react";
 
-type ActiveTab = "catalogo" | "importar" | "impressao";
+export type ProductSubTab = "catalogo" | "novo" | "importar" | "impressao";
 
-export function ProductBarcodeView() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>("catalogo");
+interface ProductBarcodeViewProps {
+  activeSubTab?: ProductSubTab;
+  onSelectSubTab?: (tab: ProductSubTab) => void;
+  onProductsCountChange?: (count: number) => void;
+}
+
+export function ProductBarcodeView({
+  activeSubTab,
+  onSelectSubTab,
+  onProductsCountChange,
+}: ProductBarcodeViewProps = {}) {
+  const [internalTab, setInternalTab] = useState<ProductSubTab>("catalogo");
+  const activeTab: ProductSubTab = activeSubTab ?? internalTab;
+  const setActiveTab = (tab: ProductSubTab) => {
+    setInternalTab(tab);
+    onSelectSubTab?.(tab);
+  };
 
   // Configuração dimensional da etiqueta
   const [preset, setPreset] = useState<ProductLabelPreset>("40x30");
@@ -72,6 +93,7 @@ export function ProductBarcodeView() {
   const [dbProducts, setDbProducts] = useState<Produto[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const [codeTypeFilter, setCodeTypeFilter] = useState<"todos" | "ean13" | "barra">("todos");
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set());
   const [bulkQuantity, setBulkQuantity] = useState<number>(1);
 
@@ -92,24 +114,28 @@ export function ProductBarcodeView() {
   const [isSavingBatch, setIsSavingBatch] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Modal / Formulário de Cadastro Manual de Produto
+  // Formulário de Cadastro / Alteração de Produto (usado tanto na aba "Novo Produto" quanto no modal "Alterar")
   const [showManualModal, setShowManualModal] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Produto | null>(null);
   const [formDescricao, setFormDescricao] = useState("");
   const [formEan, setFormEan] = useState("");
   const [formBarra, setFormBarra] = useState("");
   const [formCodigoProduto, setFormCodigoProduto] = useState("");
   const [formQuantidade, setFormQuantidade] = useState<number>(1);
+  const [formAddToQueue, setFormAddToQueue] = useState(false);
+  const [isSavingForm, setIsSavingForm] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   // Notificações
   const [toastMsg, setToastMsg] = useState<{ text: string; type: "success" | "error" } | null>(null);
 
-  // Carregar produtos do banco na inicialização
+  // Carregar produtos do banco na inicialização e sempre que voltar ao catálogo
   const loadProducts = async () => {
     setIsLoadingProducts(true);
     try {
       const data = await fetchProductsApi();
       setDbProducts(data);
+      onProductsCountChange?.(data.length);
       // Se a fila de impressão estiver vazia e houver produtos, carrega os 4 primeiros como sugestão
       if (items.length === 0 && data.length > 0) {
         const initialQueue: ProductLabelItem[] = data.slice(0, 4).map((p) => ({
@@ -133,7 +159,33 @@ export function ProductBarcodeView() {
 
   useEffect(() => {
     loadProducts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (activeTab === "catalogo") {
+      loadProducts();
+    } else if (activeTab === "novo") {
+      setEditingProduct(null);
+      setFormError(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
+  // Estatísticas do catálogo único
+  const catalogStats = useMemo(() => {
+    let comEan = 0;
+    let comBarra = 0;
+    for (const p of dbProducts) {
+      if (p.ean) comEan++;
+      if (p.barra) comBarra++;
+    }
+    return {
+      total: dbProducts.length,
+      comEan,
+      comBarra,
+    };
+  }, [dbProducts]);
 
   // Troca de preset dimensional
   const handleSelectPreset = (p: ProductLabelPreset) => {
@@ -145,18 +197,58 @@ export function ProductBarcodeView() {
     }
   };
 
-  // Produtos filtrados pela busca (incluindo Barra alfanumérica)
+  // Produtos filtrados pela busca e tipo de código (incluindo Barra alfanumérica)
   const filteredProducts = useMemo(() => {
-    if (!searchTerm.trim()) return dbProducts;
-    const term = searchTerm.trim().toLowerCase();
-    return dbProducts.filter(
-      (p) =>
+    return dbProducts.filter((p) => {
+      if (codeTypeFilter === "ean13" && !p.ean) return false;
+      if (codeTypeFilter === "barra" && !p.barra) return false;
+      if (!searchTerm.trim()) return true;
+      const term = searchTerm.trim().toLowerCase();
+      return (
         p.descricao.toLowerCase().includes(term) ||
         p.cod_produto.toLowerCase().includes(term) ||
         (p.ean && p.ean.includes(term)) ||
         (p.barra && p.barra.toLowerCase().includes(term))
-    );
-  }, [dbProducts, searchTerm]);
+      );
+    });
+  }, [dbProducts, searchTerm, codeTypeFilter]);
+
+  const resetProductForm = () => {
+    setEditingProduct(null);
+    setFormDescricao("");
+    setFormEan("");
+    setFormBarra("");
+    setFormCodigoProduto("");
+    setFormQuantidade(1);
+    setFormAddToQueue(false);
+    setFormError(null);
+  };
+
+  const handleOpenCreateForm = () => {
+    resetProductForm();
+    setActiveTab("novo");
+  };
+
+  const handleOpenEditModal = (p: Produto) => {
+    setEditingProduct(p);
+    setFormCodigoProduto(p.cod_produto || "");
+    setFormDescricao(p.descricao || "");
+    setFormEan(p.ean || "");
+    setFormBarra(p.barra || "");
+    setFormQuantidade(1);
+    setFormAddToQueue(false);
+    setFormError(null);
+    setShowManualModal(true);
+  };
+
+  const handleGenerateRandomEan = () => {
+    let digits12 = "789";
+    for (let i = 0; i < 9; i++) {
+      digits12 += Math.floor(Math.random() * 10).toString();
+    }
+    const check = calcEan13CheckDigit(digits12);
+    setFormEan(`${digits12}${check}`);
+  };
 
   // Selecionar ou deselecionar todos os produtos filtrados
   const handleToggleSelectAll = () => {
@@ -370,8 +462,11 @@ export function ProductBarcodeView() {
     }
   };
 
-  // 2. Salvar Produto Manual no Banco (com suporte a EAN ou Barra alfanumérica)
-  const handleSaveManualProduct = async (e: React.FormEvent) => {
+  // 2. Salvar ou Alterar Produto no Cadastro Único (com suporte a EAN-13 ou Barra alfanumérica)
+  const handleSaveManualProduct = async (
+    e: React.FormEvent,
+    options?: { keepOpenForNew?: boolean }
+  ) => {
     e.preventDefault();
     setFormError(null);
 
@@ -399,47 +494,117 @@ export function ProductBarcodeView() {
       normalizedEan = norm.code13;
     }
 
+    const skuClean =
+      formCodigoProduto.trim().toUpperCase() ||
+      (editingProduct?.cod_produto || `PRD-${Date.now().toString().slice(-5)}`);
+
+    setIsSavingForm(true);
     try {
-      await saveProductsBatchApi([
-        {
-          cod_produto: formCodigoProduto.trim() || `PRD-${Date.now().toString().slice(-4)}`,
+      if (editingProduct) {
+        const updated = await updateProductApi(editingProduct.id, {
+          cod_produto: skuClean,
+          descricao: descClean,
+          ean: normalizedEan,
+          barra: barraClean,
+        });
+
+        setDbProducts((prev) =>
+          prev.map((item) => (item.id === updated.id ? updated : item))
+        );
+
+        // Atualiza também itens correspondentes na fila de impressão
+        setItems((prev) =>
+          prev.map((it) =>
+            it.codigoProduto === editingProduct.cod_produto || it.id === editingProduct.id
+              ? {
+                  ...it,
+                  descricao: updated.descricao,
+                  codigoProduto: updated.cod_produto,
+                  codigoEan: updated.ean || updated.barra || "",
+                  barra: updated.barra || undefined,
+                  tipoBarra: updated.barra && !updated.ean ? "code128" : "ean13",
+                }
+              : it
+          )
+        );
+
+        setShowManualModal(false);
+        resetProductForm();
+        setToastMsg({
+          text: `Produto "${updated.descricao}" (${updated.cod_produto}) alterado com sucesso no cadastro único!`,
+          type: "success",
+        });
+      } else {
+        const created = await createProductApi({
+          cod_produto: skuClean,
           descricao: descClean,
           ean: normalizedEan || undefined,
           barra: barraClean || undefined,
-        },
-      ]);
+        });
 
-      await loadProducts();
+        await loadProducts();
 
-      // Adiciona à fila de impressão também
-      const isCode128 = !normalizedEan && Boolean(barraClean);
-      const newItem: ProductLabelItem = {
-        id: `prd-${Date.now()}`,
-        descricao: descClean,
-        codigoEan: normalizedEan || barraClean,
-        barra: barraClean || undefined,
-        tipoBarra: isCode128 ? "code128" : "ean13",
-        codigoProduto: formCodigoProduto.trim() || undefined,
-        quantidade: Math.max(1, Number(formQuantidade) || 1),
-        createdAt: new Date().toISOString(),
-      };
-      setItems((prev) => [newItem, ...prev]);
+        if (formAddToQueue) {
+          const isCode128 = !normalizedEan && Boolean(barraClean);
+          const newItem: ProductLabelItem = {
+            id: `prd-${Date.now()}`,
+            descricao: created.descricao,
+            codigoEan: created.ean || created.barra || "",
+            barra: created.barra || undefined,
+            tipoBarra: isCode128 ? "code128" : "ean13",
+            codigoProduto: created.cod_produto,
+            quantidade: Math.max(1, Number(formQuantidade) || 1),
+            createdAt: new Date().toISOString(),
+          };
+          setItems((prev) => [newItem, ...prev]);
+        }
 
-      setShowManualModal(false);
-      setFormDescricao("");
-      setFormEan("");
-      setFormBarra("");
-      setFormCodigoProduto("");
-      setFormQuantidade(1);
+        setShowManualModal(false);
+        resetProductForm();
 
-      setToastMsg({
-        text: `Produto "${descClean}" gravado no banco e adicionado à fila!`,
-        type: "success",
-      });
+        if (!options?.keepOpenForNew) {
+          setActiveTab("catalogo");
+        }
+
+        setToastMsg({
+          text: formAddToQueue
+            ? `Produto "${created.descricao}" (${created.cod_produto}) cadastrado e enviado para a fila de etiquetas!`
+            : `Produto "${created.descricao}" (${created.cod_produto}) cadastrado com sucesso no cadastro único!`,
+          type: "success",
+        });
+      }
     } catch (err: any) {
-      setFormError(err.message || "Erro ao salvar no banco de dados.");
+      setFormError(err.message || "Erro ao gravar produto no banco de dados.");
+    } finally {
+      setIsSavingForm(false);
     }
   };
+
+  // Preview SVG dinâmico para a aba "Cadastrar Novo Produto"
+  const newProductPreviewSvg = useMemo(() => {
+    const eanClean = formEan.replace(/\D/g, "");
+    const barraClean = formBarra.trim().toUpperCase();
+    if (eanClean.length >= 12) {
+      const norm = validateAndNormalizeEan13(eanClean);
+      return {
+        svg: generateEan13Svg(norm.code13, 280, 96, 6),
+        code: formatEan13(norm.code13),
+        type: "EAN-13" as const,
+      };
+    }
+    if (barraClean.length > 0) {
+      return {
+        svg: generateCode128Svg(barraClean, 280, 96, 8),
+        code: barraClean,
+        type: "CODE 128" as const,
+      };
+    }
+    return {
+      svg: generateEan13Svg("7891000315507", 280, 96, 6),
+      code: "7 891000 315507",
+      type: "EXEMPLO" as const,
+    };
+  }, [formEan, formBarra]);
 
   // Produto selecionado para o preview térmico
   const currentPreviewItem: ProductLabelItem = useMemo(() => {
@@ -526,33 +691,33 @@ export function ProductBarcodeView() {
         </div>
       )}
 
-      {/* Header do Módulo com Sub-Abas */}
+      {/* Header do Módulo Central de Produtos */}
       <div className="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-5 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-2xl bg-[var(--collab-mostarda)]/15 border border-[var(--collab-mostarda)]/30 text-[var(--collab-mostarda)] flex items-center justify-center shrink-0">
-              <Barcode size={24} />
+              <Package size={24} />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-heading font-bold text-lg text-[var(--foreground)]">
-                  4. Impressão de Códigos de Barras de Produtos
+                  Central de Produtos — Cadastro Único
                 </h1>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[var(--collab-mostarda)]/20 text-[var(--collab-mostarda)] border border-[var(--collab-mostarda)]/30">
-                  EAN-13 & Barras Alfanuméricas • Nuvem
+                  Base Unificada • WMS & Etiquetas
                 </span>
               </div>
               <p className="text-xs text-[var(--muted)]">
-                Importação em massa via Excel com suporte a EAN-13 e Barras Alfanuméricas (Code 128), catálogo em nuvem e impressão térmica.
+                Gerencie em um só lugar todos os produtos do portal: inclua, altere, exclua, importe via Excel/XML NF-e e imprima etiquetas EAN-13 / Code 128.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={downloadProductExcelTemplate}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-semibold cursor-pointer transition-all"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 text-xs font-semibold cursor-pointer transition-all"
               title="Baixar modelo com cod_produto, descricao, ean e barra"
             >
               <FileSpreadsheet size={15} />
@@ -561,11 +726,11 @@ export function ProductBarcodeView() {
 
             <button
               type="button"
-              onClick={() => setShowManualModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--card-border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-[var(--foreground)] text-xs font-semibold cursor-pointer transition-all"
+              onClick={handleOpenCreateForm}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--collab-mostarda)] hover:bg-[var(--mostarda-300)] text-[#080808] text-xs font-bold shadow-sm cursor-pointer transition-all"
             >
               <Plus size={15} />
-              <span>Cadastrar Manual</span>
+              <span>Novo Produto</span>
             </button>
           </div>
         </div>
@@ -575,14 +740,14 @@ export function ProductBarcodeView() {
           <button
             type="button"
             onClick={() => setActiveTab("catalogo")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
               activeTab === "catalogo"
                 ? "bg-[var(--collab-mostarda)] text-[#080808] shadow-sm"
                 : "bg-[var(--background)] border border-[var(--card-border)] text-[var(--foreground)] hover:border-[var(--muted)]"
             }`}
           >
             <Database size={15} />
-            <span>1. Catálogo & Consulta</span>
+            <span>1. Catálogo Único</span>
             <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold bg-black/10 dark:bg-white/10">
               {dbProducts.length}
             </span>
@@ -590,15 +755,28 @@ export function ProductBarcodeView() {
 
           <button
             type="button"
+            onClick={handleOpenCreateForm}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
+              activeTab === "novo"
+                ? "bg-[var(--collab-mostarda)] text-[#080808] shadow-sm"
+                : "bg-[var(--background)] border border-[var(--card-border)] text-[var(--foreground)] hover:border-[var(--muted)]"
+            }`}
+          >
+            <PlusCircle size={15} />
+            <span>2. Cadastrar Novo</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab("importar")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
               activeTab === "importar"
                 ? "bg-[var(--collab-mostarda)] text-[#080808] shadow-sm"
                 : "bg-[var(--background)] border border-[var(--card-border)] text-[var(--foreground)] hover:border-[var(--muted)]"
             }`}
           >
             <FileUp size={15} />
-            <span>2. Importar Planilha Excel</span>
+            <span>3. Importar Excel</span>
             {excelPreview.length > 0 && (
               <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold bg-emerald-500/20 text-emerald-600">
                 {excelPreview.length}
@@ -609,14 +787,14 @@ export function ProductBarcodeView() {
           <button
             type="button"
             onClick={() => setActiveTab("impressao")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
               activeTab === "impressao"
                 ? "bg-[var(--collab-mostarda)] text-[#080808] shadow-sm"
                 : "bg-[var(--background)] border border-[var(--card-border)] text-[var(--foreground)] hover:border-[var(--muted)]"
             }`}
           >
             <Printer size={15} />
-            <span>3. Fila de Impressão & Prévia Térmica</span>
+            <span>4. Etiquetas & Impressão</span>
             <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold bg-black/10 dark:bg-white/10">
               {items.length} ({totalEtiquetasParaImprimir} etiq.)
             </span>
@@ -625,12 +803,56 @@ export function ProductBarcodeView() {
       </div>
 
       {/* ───────────────────────────────────────────────────────────────── */}
-      {/* ABA 1: CATÁLOGO & CONSULTA COM FILTROS, BARRA E EXCLUSÃO          */}
+      {/* ABA 1: CATÁLOGO ÚNICO — CONSULTA, ALTERAÇÃO E EXCLUSÃO            */}
       {/* ───────────────────────────────────────────────────────────────── */}
       {activeTab === "catalogo" && (
         <div className="space-y-4">
+          {/* KPIs do Cadastro Único */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--card-border)] space-y-1">
+              <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                <span>Total no Cadastro</span>
+                <Database size={14} className="text-[var(--collab-mostarda)]" />
+              </div>
+              <div className="font-heading text-xl font-bold text-[var(--foreground)]">
+                {catalogStats.total}
+              </div>
+              <span className="text-[10px] text-[var(--muted)] block">Produtos sincronizados no portal</span>
+            </div>
+            <div className="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--card-border)] space-y-1">
+              <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                <span>Com EAN-13</span>
+                <Barcode size={14} className="text-emerald-500" />
+              </div>
+              <div className="font-heading text-xl font-bold text-emerald-500">
+                {catalogStats.comEan}
+              </div>
+              <span className="text-[10px] text-[var(--muted)] block">GTIN comercial 13 dígitos</span>
+            </div>
+            <div className="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--card-border)] space-y-1">
+              <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                <span>Com Barra Alfanumérica</span>
+                <Binary size={14} className="text-[var(--collab-mostarda)]" />
+              </div>
+              <div className="font-heading text-xl font-bold text-[var(--collab-mostarda)]">
+                {catalogStats.comBarra}
+              </div>
+              <span className="text-[10px] text-[var(--muted)] block">Padrão Code 128 interno</span>
+            </div>
+            <div className="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--card-border)] space-y-1">
+              <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                <span>Fila de Etiquetas</span>
+                <Printer size={14} className="text-sky-500" />
+              </div>
+              <div className="font-heading text-xl font-bold text-sky-500">
+                {totalEtiquetasParaImprimir}
+              </div>
+              <span className="text-[10px] text-[var(--muted)] block">{items.length} item(ns) pronto(s)</span>
+            </div>
+          </div>
+
           {/* Barra de Filtros e Ações Rápidas */}
-          <div className="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-4 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+          <div className="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-4 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
             <div className="relative flex-1">
               <Search
                 size={16}
@@ -640,8 +862,8 @@ export function ProductBarcodeView() {
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Filtrar por Descrição, Código (cod_produto), EAN ou Barra Alfanumérica..."
-                className="w-full pl-10 pr-4 py-2 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
+                placeholder="Buscar por Descrição, Código SKU (cod_produto), EAN-13 ou Barra Alfanumérica..."
+                className="w-full pl-10 pr-8 py-2 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
               />
               {searchTerm && (
                 <button
@@ -654,7 +876,43 @@ export function ProductBarcodeView() {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center rounded-xl border border-[var(--card-border)] bg-[var(--background)] p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setCodeTypeFilter("todos")}
+                  className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all ${
+                    codeTypeFilter === "todos"
+                      ? "bg-[var(--collab-mostarda)] text-[#080808] font-bold"
+                      : "text-[var(--muted)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  Todos ({catalogStats.total})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCodeTypeFilter("ean13")}
+                  className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all ${
+                    codeTypeFilter === "ean13"
+                      ? "bg-[var(--collab-mostarda)] text-[#080808] font-bold"
+                      : "text-[var(--muted)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  EAN-13 ({catalogStats.comEan})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCodeTypeFilter("barra")}
+                  className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all ${
+                    codeTypeFilter === "barra"
+                      ? "bg-[var(--collab-mostarda)] text-[#080808] font-bold"
+                      : "text-[var(--muted)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  Barra Alfa ({catalogStats.comBarra})
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={loadProducts}
@@ -667,11 +925,11 @@ export function ProductBarcodeView() {
 
               <button
                 type="button"
-                onClick={() => setActiveTab("importar")}
+                onClick={handleOpenCreateForm}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--collab-mostarda)] hover:bg-[var(--mostarda-300)] text-[#080808] text-xs font-bold shadow-sm transition-all cursor-pointer"
               >
-                <Upload size={14} />
-                <span>Upload Excel</span>
+                <Plus size={14} />
+                <span>Incluir Produto</span>
               </button>
             </div>
           </div>
@@ -839,6 +1097,17 @@ export function ProductBarcodeView() {
                           </td>
                           <td className="py-3 px-4 text-right">
                             <div className="inline-flex items-center gap-1.5">
+                              {/* Botão de Alterar Produto */}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditModal(p)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-sky-500/30 bg-sky-500/10 hover:bg-sky-500/20 text-sky-500 font-bold text-[11px] transition-colors cursor-pointer"
+                                title={`Alterar dados do produto ${p.cod_produto}`}
+                              >
+                                <Pencil size={12} />
+                                <span>Alterar</span>
+                              </button>
+
                               {/* Botão de Enviar para Fila de Impressão */}
                               <button
                                 type="button"
@@ -856,18 +1125,19 @@ export function ProductBarcodeView() {
                                   setItems((prev) => [singleQueueItem, ...prev]);
                                   setActiveTab("impressao");
                                 }}
-                                className="px-2.5 py-1 rounded-lg bg-[var(--collab-mostarda)] hover:bg-[var(--mostarda-300)] text-[#080808] font-bold text-[11px] shadow-sm cursor-pointer"
-                                title="Enviar para Fila de Impressão"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--collab-mostarda)] hover:bg-[var(--mostarda-300)] text-[#080808] font-bold text-[11px] shadow-sm cursor-pointer"
+                                title="Enviar para Fila de Impressão de Etiquetas"
                               >
-                                Imprimir
+                                <Printer size={12} />
+                                <span>Etiqueta</span>
                               </button>
 
-                              {/* 1. Botão de Deletar Produto */}
+                              {/* Botão de Excluir Produto */}
                               <button
                                 type="button"
                                 onClick={() => handleDeleteSingleProduct(p)}
-                                className="p-1 rounded-lg border border-red-500/20 bg-red-500/10 hover:bg-red-500/20 text-red-400 transition-colors cursor-pointer"
-                                title={`Excluir produto ${p.cod_produto} do banco de dados`}
+                                className="p-1.5 rounded-lg border border-red-500/25 bg-red-500/10 hover:bg-red-500/20 text-red-500 transition-colors cursor-pointer"
+                                title={`Excluir produto ${p.cod_produto} do cadastro único`}
                               >
                                 <Trash2 size={13} />
                               </button>
@@ -895,7 +1165,219 @@ export function ProductBarcodeView() {
       )}
 
       {/* ───────────────────────────────────────────────────────────────── */}
-      {/* ABA 2: IMPORTAÇÃO EM MASSA VIA EXCEL E GRAVAÇÃO NO BANCO          */}
+      {/* ABA 2: CADASTRAR NOVO PRODUTO NO CADASTRO ÚNICO                   */}
+      {/* ───────────────────────────────────────────────────────────────── */}
+      {activeTab === "novo" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-6 shadow-sm space-y-5">
+            <div className="border-b border-[var(--card-border)] pb-4 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-heading font-bold text-base text-[var(--foreground)] flex items-center gap-2">
+                  <PlusCircle className="text-[var(--collab-mostarda)]" size={20} />
+                  <span>Cadastrar Novo Produto no Catálogo Único</span>
+                </h2>
+                <p className="text-xs text-[var(--muted)] mt-0.5">
+                  Os produtos cadastrados aqui ficam imediatamente disponíveis para Recebimento (Módulo 02), WMS e Impressão de Etiquetas.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab("catalogo")}
+                className="px-3 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-semibold text-[var(--foreground)] cursor-pointer shrink-0"
+              >
+                Voltar ao Catálogo
+              </button>
+            </div>
+
+            {formError && (
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 text-xs font-medium flex items-center gap-2">
+                <AlertCircle size={15} className="shrink-0" />
+                <span>{formError}</span>
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => handleSaveManualProduct(e, { keepOpenForNew: false })}
+              className="space-y-4 text-xs"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1">
+                  <label className="font-bold text-[var(--foreground)] block">
+                    Código Interno / SKU:
+                  </label>
+                  <input
+                    type="text"
+                    value={formCodigoProduto}
+                    onChange={(e) => setFormCodigoProduto(e.target.value.toUpperCase())}
+                    placeholder="Ex: PRD-1020 (ou automático)"
+                    className="w-full px-3 py-2.5 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs font-mono font-bold text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 space-y-1">
+                  <label className="font-bold text-[var(--foreground)] block">
+                    Descrição do Produto * :
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formDescricao}
+                    onChange={(e) => setFormDescricao(e.target.value.toUpperCase())}
+                    placeholder="Ex: DETERGENTE LÍQUIDO NEUTRO 500ML"
+                    className="w-full px-3 py-2.5 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs font-semibold text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="font-bold text-[var(--foreground)] block">
+                      Código EAN-13 (GTIN):
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleGenerateRandomEan}
+                      className="text-[var(--collab-mostarda)] hover:underline inline-flex items-center gap-1 cursor-pointer font-semibold text-[10px]"
+                    >
+                      <Sparkles size={11} />
+                      <span>Gerar EAN Válido</span>
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={13}
+                    value={formEan}
+                    onChange={(e) => setFormEan(e.target.value.replace(/\D/g, ""))}
+                    placeholder="Ex: 7891000315507"
+                    className="w-full px-3 py-2.5 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs font-mono font-bold tracking-wider text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
+                  />
+                  <p className="text-[10px] text-[var(--muted)]">
+                    Informe 12 ou 13 dígitos (o dígito verificador é validado automaticamente).
+                  </p>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-bold text-[var(--foreground)] block">
+                    Barra Alfanumérica (Code 128):
+                  </label>
+                  <input
+                    type="text"
+                    value={formBarra}
+                    onChange={(e) => setFormBarra(e.target.value.toUpperCase())}
+                    placeholder="Ex: CX-MASTER-01 ou PLT-A01"
+                    className="w-full px-3 py-2.5 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs font-mono font-bold tracking-wider text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
+                  />
+                  <p className="text-[10px] text-[var(--muted)]">
+                    Opcional se houver EAN-13. Ideal para caixas master, pallets e códigos internos.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--card-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <label className="flex items-center gap-2 cursor-pointer select-none font-semibold text-[var(--foreground)]">
+                  <input
+                    type="checkbox"
+                    checked={formAddToQueue}
+                    onChange={(e) => setFormAddToQueue(e.target.checked)}
+                    className="accent-[var(--collab-mostarda)] rounded"
+                  />
+                  <span>Enviar também para a Fila de Impressão de Etiquetas</span>
+                </label>
+
+                {formAddToQueue && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-[var(--muted)]">Qtd etiquetas:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={formQuantidade}
+                      onChange={(e) => setFormQuantidade(Math.max(1, Number(e.target.value)))}
+                      className="w-20 px-2.5 py-1 bg-[var(--card)] border border-[var(--card-border)] rounded-lg text-xs font-mono font-bold text-center"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-[var(--card-border)]">
+                <button
+                  type="button"
+                  onClick={resetProductForm}
+                  className="px-4 py-2.5 rounded-xl border border-[var(--card-border)] bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--secondary)] font-semibold cursor-pointer"
+                >
+                  Limpar Campos
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingForm}
+                  onClick={(e) => handleSaveManualProduct(e as any, { keepOpenForNew: true })}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[var(--collab-mostarda)] bg-[var(--collab-mostarda)]/10 text-[var(--collab-mostarda)] hover:bg-[var(--collab-mostarda)]/20 font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <Plus size={14} />
+                  <span>{isSavingForm ? "Salvando..." : "Salvar e Cadastrar Outro"}</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingForm}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[var(--collab-mostarda)] hover:bg-[var(--mostarda-300)] text-[#080808] font-bold shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  <Save size={14} />
+                  <span>{isSavingForm ? "Salvando..." : "Salvar no Cadastro Único"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Prévia em Tempo Real do Produto & Etiqueta */}
+          <div className="lg:col-span-5 bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
+              <div className="flex items-center gap-2">
+                <Eye size={16} className="text-[var(--collab-mostarda)]" />
+                <h3 className="font-heading font-bold text-sm text-[var(--foreground)]">
+                  Prévia do Código de Barras
+                </h3>
+              </div>
+              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[var(--collab-mostarda)]/15 text-[var(--collab-mostarda)]">
+                {newProductPreviewSvg.type}
+              </span>
+            </div>
+
+            <div className="p-6 bg-[#18181b] rounded-2xl border border-[var(--card-border)] flex items-center justify-center">
+              <div className="w-full max-w-[320px] bg-white text-black rounded p-4 flex flex-col items-center gap-2 shadow-lg">
+                <div className="text-xs font-extrabold uppercase text-center line-clamp-2 leading-tight">
+                  {formDescricao || "DESCRIÇÃO DO PRODUTO"}
+                </div>
+                <div
+                  className="w-full flex items-center justify-center overflow-hidden"
+                  dangerouslySetInnerHTML={{ __html: newProductPreviewSvg.svg }}
+                />
+                <div className="font-mono font-extrabold text-xs tracking-wider text-center">
+                  {newProductPreviewSvg.code}
+                  {formCodigoProduto && (
+                    <span className="ml-2 text-[11px] font-semibold text-neutral-600">
+                      [{formCodigoProduto}]
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--card-border)] text-[11px] text-[var(--muted)] space-y-1.5">
+              <div className="font-bold text-[var(--foreground)] flex items-center gap-1.5">
+                <Info size={13} className="text-[var(--collab-mostarda)]" />
+                <span>Sincronização Centralizada</span>
+              </div>
+              <p>
+                Todo produto incluído manualmente, importado por planilha Excel ou lido via XML da NF-e no Módulo 02 compartilha este mesmo banco de dados unificado.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ───────────────────────────────────────────────────────────────── */}
+      {/* ABA 3: IMPORTAÇÃO EM MASSA VIA EXCEL E GRAVAÇÃO NO BANCO          */}
       {/* ───────────────────────────────────────────────────────────────── */}
       {activeTab === "importar" && (
         <div className="space-y-6">
@@ -1453,21 +1935,35 @@ export function ProductBarcodeView() {
       )}
 
       {/* ───────────────────────────────────────────────────────────────── */}
-      {/* MODAL: CADASTRO MANUAL DE NOVO PRODUTO NO BANCO                  */}
+      {/* MODAL: INCLUSÃO / ALTERAÇÃO DE PRODUTO NO CADASTRO ÚNICO          */}
       {/* ───────────────────────────────────────────────────────────────── */}
       {showManualModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 text-xs animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
               <div className="flex items-center gap-2">
-                <Tag size={18} className="text-[var(--collab-mostarda)]" />
-                <h3 className="font-heading font-bold text-sm text-[var(--foreground)]">
-                  Novo Produto para Catálogo
-                </h3>
+                {editingProduct ? (
+                  <Pencil size={18} className="text-sky-500" />
+                ) : (
+                  <Tag size={18} className="text-[var(--collab-mostarda)]" />
+                )}
+                <div>
+                  <h3 className="font-heading font-bold text-sm text-[var(--foreground)]">
+                    {editingProduct ? "Alterar Produto do Cadastro Único" : "Novo Produto para Catálogo"}
+                  </h3>
+                  {editingProduct && (
+                    <span className="text-[10px] font-mono text-[var(--muted)]">
+                      ID: {editingProduct.id}
+                    </span>
+                  )}
+                </div>
               </div>
               <button
                 type="button"
-                onClick={() => setShowManualModal(false)}
+                onClick={() => {
+                  setShowManualModal(false);
+                  resetProductForm();
+                }}
                 className="text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
               >
                 <X size={18} />
@@ -1475,13 +1971,26 @@ export function ProductBarcodeView() {
             </div>
 
             {formError && (
-              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 font-medium flex items-center gap-2">
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 font-medium flex items-center gap-2">
                 <AlertCircle size={15} className="shrink-0" />
                 <span>{formError}</span>
               </div>
             )}
 
-            <form onSubmit={handleSaveManualProduct} className="space-y-4">
+            <form onSubmit={(e) => handleSaveManualProduct(e)} className="space-y-4">
+              <div className="space-y-1">
+                <label className="font-bold text-[var(--foreground)] block">
+                  Código Interno / SKU (cod_produto):
+                </label>
+                <input
+                  type="text"
+                  value={formCodigoProduto}
+                  onChange={(e) => setFormCodigoProduto(e.target.value.toUpperCase())}
+                  placeholder="PRD-1007"
+                  className="w-full px-3 py-2 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs font-mono font-bold text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
+                />
+              </div>
+
               <div className="space-y-1">
                 <label className="font-bold text-[var(--foreground)] block">
                   Descrição do Produto * :
@@ -1504,14 +2013,7 @@ export function ProductBarcodeView() {
                   </label>
                   <button
                     type="button"
-                    onClick={() => {
-                      let digits12 = "789";
-                      for (let i = 0; i < 9; i++) {
-                        digits12 += Math.floor(Math.random() * 10).toString();
-                      }
-                      const check = calcEan13CheckDigit(digits12);
-                      setFormEan(`${digits12}${check}`);
-                    }}
+                    onClick={handleGenerateRandomEan}
                     className="text-[var(--collab-mostarda)] hover:underline inline-flex items-center gap-1 cursor-pointer font-semibold text-[10px]"
                   >
                     <Sparkles size={11} />
@@ -1528,7 +2030,7 @@ export function ProductBarcodeView() {
                 />
               </div>
 
-              {/* 2. Campo Barra Alfanumérica (Code 128) */}
+              {/* Campo Barra Alfanumérica (Code 128) */}
               <div className="space-y-1">
                 <label className="font-bold text-[var(--foreground)] block flex items-center justify-between">
                   <span>Barra Alfanumérica (não-EAN / Code 128):</span>
@@ -1546,46 +2048,30 @@ export function ProductBarcodeView() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-bold text-[var(--foreground)] block">
-                    Código Interno / SKU (cod_produto):
-                  </label>
-                  <input
-                    type="text"
-                    value={formCodigoProduto}
-                    onChange={(e) => setFormCodigoProduto(e.target.value.toUpperCase())}
-                    placeholder="PRD-1007"
-                    className="w-full px-3 py-2 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-[var(--foreground)] block">
-                    Qtd Inicial Etiquetas:
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={formQuantidade}
-                    onChange={(e) => setFormQuantidade(Math.max(1, Number(e.target.value)))}
-                    className="w-full px-3 py-2 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs font-mono font-bold"
-                  />
-                </div>
-              </div>
-
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--card-border)]">
                 <button
                   type="button"
-                  onClick={() => setShowManualModal(false)}
+                  onClick={() => {
+                    setShowManualModal(false);
+                    resetProductForm();
+                  }}
                   className="px-4 py-2 rounded-xl border border-[var(--card-border)] bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--secondary)] font-semibold cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-[var(--collab-mostarda)] hover:bg-[var(--mostarda-300)] text-[#080808] font-bold shadow-sm cursor-pointer"
+                  disabled={isSavingForm}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--collab-mostarda)] hover:bg-[var(--mostarda-300)] text-[#080808] font-bold shadow-sm cursor-pointer disabled:opacity-50"
                 >
-                  Gravar no Banco & Fila
+                  <Save size={14} />
+                  <span>
+                    {isSavingForm
+                      ? "Salvando..."
+                      : editingProduct
+                      ? "Salvar Alterações"
+                      : "Cadastrar Produto"}
+                  </span>
                 </button>
               </div>
             </form>

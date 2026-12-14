@@ -837,8 +837,8 @@ export function UsersPortalView({ currentUser }: UsersPortalViewProps) {
                       },
                       {
                         key: "etiquetas_produto",
-                        label: "4. Etiquetas de Produto",
-                        desc: "Impressão térmica de código de barras EAN-13",
+                        label: "4. Produtos (Cadastro Único)",
+                        desc: "Catálogo centralizado, CRUD de produtos, Excel e etiquetas EAN-13",
                         icon: Tag,
                       },
                       {

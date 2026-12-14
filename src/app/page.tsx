@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { Sidebar, PortalTopic, WmsSubTab } from "@/components/Sidebar";
+import { Sidebar, PortalTopic, WmsSubTab, ProductSubTab } from "@/components/Sidebar";
 import { ConfigPanel } from "@/components/ConfigPanel";
 import { GenerationSummaryCard } from "@/components/GenerationSummaryCard";
 import { LabelPreview } from "@/components/LabelPreview";
@@ -19,6 +19,7 @@ import { WmsPortalView } from "@/components/WmsPortalView";
 import { TrackingPortalView } from "@/components/TrackingPortalView";
 import { GeneralSettingsPortalView } from "@/components/GeneralSettingsPortalView";
 import { ProductBarcodeView } from "@/components/ProductBarcodeView";
+import { fetchProductsApi } from "@/lib/productService";
 
 import { getCurrentSession, logout, hasPermission, getUsers, syncUsersFromServer } from "@/lib/authService";
 import { AuthSession, MainPortalModule } from "@/lib/authTypes";
@@ -77,6 +78,8 @@ export default function Home() {
   const [activeModule, setActiveModule] = useState<MainPortalModule>("dashboard");
   const [activeTopic, setActiveTopic] = useState<PortalTopic>("config");
   const [activeWmsTab, setActiveWmsTab] = useState<WmsSubTab>("janelas");
+  const [activeProductTab, setActiveProductTab] = useState<ProductSubTab>("catalogo");
+  const [totalProducts, setTotalProducts] = useState<number | undefined>(undefined);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("light");
 
@@ -134,10 +137,13 @@ export default function Home() {
     }
     setIsAuthChecking(false);
 
-    // Sincroniza usuários, presets e histórico de lotes do servidor em background
+    // Sincroniza usuários, presets, histórico e contagem do cadastro único de produtos em background
     syncUsersFromServer();
     syncPresetsFromServer().then((latest) => setPresets(latest));
     syncHistoryFromServer().then((latest) => setHistory(latest));
+    fetchProductsApi()
+      .then((list) => setTotalProducts(list.length))
+      .catch(() => {});
 
     // Recupera os últimos parâmetros parametrizados pelo usuário
     const savedLastParams = getLastParams();
@@ -319,8 +325,8 @@ export default function Home() {
       subtitle: "Endereçamento físico, matriz de cálculo, prévia em escala real e impressão",
     },
     etiquetas_produto: {
-      title: "4. Etiquetas de Código de Barras (Produto)",
-      subtitle: "Código de Barras EAN-13 térmico: descrição, código de barras e código do produto",
+      title: "4. Produtos — Cadastro Único",
+      subtitle: "Catálogo centralizado do portal: incluir, alterar, excluir, importar Excel e imprimir etiquetas",
     },
     usuarios: {
       title: "5. Gestão de Usuários e Permissões",
@@ -368,6 +374,25 @@ export default function Home() {
     },
   };
 
+  const productTabTitles: Record<ProductSubTab, { title: string; subtitle: string }> = {
+    catalogo: {
+      title: "1. Catálogo Único de Produtos",
+      subtitle: "Consulte, altere, exclua e gerencie todos os produtos do portal",
+    },
+    novo: {
+      title: "2. Cadastrar Novo Produto",
+      subtitle: "Inclua novos produtos com SKU, EAN-13 e Barra Alfanumérica Code 128",
+    },
+    importar: {
+      title: "3. Importar Planilha Excel (.xlsx / .csv)",
+      subtitle: "Carga em massa diretamente no cadastro único de produtos",
+    },
+    impressao: {
+      title: "4. Etiquetas de Produto (EAN-13 / Code 128)",
+      subtitle: "Fila de impressão térmica, dimensões e geração de PDF",
+    },
+  };
+
   if (isAuthChecking) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--background)] text-[var(--foreground)]">
@@ -399,6 +424,12 @@ export default function Home() {
             setActiveWmsTab(tab);
             setActiveModule("wms");
           }}
+          activeProductTab={activeProductTab}
+          onSelectProductTab={(tab) => {
+            setActiveProductTab(tab);
+            setActiveModule("etiquetas_produto");
+          }}
+          totalProducts={totalProducts}
           currentUser={session.user}
           onLogout={handleLogout}
           totalGenerated={addresses.length}
@@ -435,6 +466,14 @@ export default function Home() {
                       <ChevronRight size={12} />
                       <span className="text-[var(--collab-mostarda)] truncate font-semibold">
                         {topicTitles[activeTopic].title}
+                      </span>
+                    </>
+                  )}
+                  {activeModule === "etiquetas_produto" && (
+                    <>
+                      <ChevronRight size={12} />
+                      <span className="text-[var(--collab-mostarda)] truncate font-semibold">
+                        {productTabTitles[activeProductTab].title}
                       </span>
                     </>
                   )}
@@ -480,6 +519,8 @@ export default function Home() {
                 <h1 className="text-sm sm:text-base font-bold text-[var(--foreground)] truncate font-heading">
                   {activeModule === "etiquetas"
                     ? topicTitles[activeTopic].title
+                    : activeModule === "etiquetas_produto"
+                    ? `Produtos: ${productTabTitles[activeProductTab].title}`
                     : activeModule === "wms"
                     ? activeWmsTab === "recebimento"
                       ? "WMS: Módulo 02 — Recebimento de Mercadorias (DANFE / Físico / Quarentena)"
@@ -599,12 +640,20 @@ export default function Home() {
                 activeSubTab={activeWmsTab}
                 onSelectSubTab={setActiveWmsTab}
                 onNavigateToLabels={() => setActiveModule("etiquetas")}
+                onNavigateToProducts={() => {
+                  setActiveProductTab("catalogo");
+                  setActiveModule("etiquetas_produto");
+                }}
                 currentUser={session.user}
               />
             ) : activeModule === "rastreamento" ? (
               <TrackingPortalView />
             ) : activeModule === "etiquetas_produto" ? (
-              <ProductBarcodeView />
+              <ProductBarcodeView
+                activeSubTab={activeProductTab}
+                onSelectSubTab={setActiveProductTab}
+                onProductsCountChange={setTotalProducts}
+              />
             ) : activeModule === "usuarios" ? (
               <UsersPortalView currentUser={session.user} />
             ) : activeModule === "configuracoes" ? (

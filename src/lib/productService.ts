@@ -258,6 +258,53 @@ export async function fetchProductsApi(search?: string): Promise<Produto[]> {
 }
 
 /**
+ * Cadastra um novo produto individual no cadastro único.
+ */
+export async function createProductApi(item: {
+  cod_produto: string;
+  descricao: string;
+  ean?: string;
+  barra?: string;
+}): Promise<Produto> {
+  const res = await fetch("/api/produtos", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ product: item }),
+  });
+
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(json.error || `Erro ao cadastrar produto: status ${res.status}`);
+  }
+  return json.product;
+}
+
+/**
+ * Altera um produto existente no cadastro único pelo ID.
+ */
+export async function updateProductApi(
+  id: string,
+  item: {
+    cod_produto: string;
+    descricao: string;
+    ean?: string;
+    barra?: string;
+  }
+): Promise<Produto> {
+  const res = await fetch("/api/produtos", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ product: { id, ...item } }),
+  });
+
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(json.error || `Erro ao alterar produto: status ${res.status}`);
+  }
+  return json.product;
+}
+
+/**
  * Salva lote de produtos importados no banco de dados.
  */
 export async function saveProductsBatchApi(

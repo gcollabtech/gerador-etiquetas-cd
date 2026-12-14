@@ -150,13 +150,35 @@ export async function getProducts(filters?: ProdutoFiltros): Promise<Produto[]> 
 /**
  * Salva ou atualiza um produto individual.
  */
-export async function saveProduct(product: Partial<Produto>): Promise<Produto> {
+export async function saveProduct(
+  product: Partial<Produto>,
+  options?: { rejectDuplicateSku?: boolean }
+): Promise<Produto> {
+  const codClean = String(product.cod_produto || "").trim().toUpperCase();
+  const descClean = String(product.descricao || "").trim().toUpperCase();
+  const eanClean = product.ean ? String(product.ean).replace(/\D/g, "") : "";
+  const barraClean = product.barra ? String(product.barra).trim().toUpperCase() : "";
+
+  if (options?.rejectDuplicateSku && codClean) {
+    const existing = await getProducts();
+    const dupSku = existing.find(
+      (p) =>
+        p.id !== product.id &&
+        p.cod_produto.trim().toUpperCase() === codClean
+    );
+    if (dupSku) {
+      throw new Error(
+        `Já existe um produto cadastrado com o código "${codClean}" (${dupSku.descricao}). Utilize a opção Alterar para editar.`
+      );
+    }
+  }
+
   const item: Produto = {
     id: product.id || `prd-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-    cod_produto: String(product.cod_produto || "").trim(),
-    descricao: String(product.descricao || "").trim().toUpperCase(),
-    ean: product.ean ? String(product.ean).replace(/\D/g, "") : "",
-    barra: product.barra ? String(product.barra).trim().toUpperCase() : "",
+    cod_produto: codClean || `PRD-${Date.now().toString().slice(-5)}`,
+    descricao: descClean,
+    ean: eanClean,
+    barra: barraClean,
     created_at: product.created_at || new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -179,6 +201,8 @@ export async function saveProduct(product: Partial<Produto>): Promise<Produto> {
         if (Array.isArray(data) && data[0]) {
           return fromDbRow(data[0]);
         }
+      } else {
+        console.warn("Supabase POST /rest/v1/produtos retornou:", res.status, await res.text());
       }
     } catch (err) {
       console.error("Erro ao salvar produto no Supabase:", err);
@@ -187,14 +211,127 @@ export async function saveProduct(product: Partial<Produto>): Promise<Produto> {
 
   // Fallback local
   const local = readLocalProducts();
-  const idx = local.findIndex((p) => p.id === item.id || p.cod_produto === item.cod_produto);
+  const idx = local.findIndex((p) => p.id === item.id || p.cod_produto.toUpperCase() === item.cod_produto.toUpperCase());
   if (idx >= 0) {
-    local[idx] = item;
+    const prev = local[idx];
+    local[idx] = { ...prev, ...item, created_at: prev?.created_at || item.created_at };
   } else {
     local.unshift(item);
   }
   atomicWrite(getProductsFilePath(), local);
   return item;
+}
+
+/**
+ * Atualiza um produto existente estritamente pelo ID (Cadastro Único).
+ */
+export async function updateProduct(
+  id: string,
+  updates: Partial<Produto>
+): Promise<Produto> {
+  const cleanId = String(id || "").trim();
+  if (!cleanId) {
+    throw new Error("ID do produto é obrigatório para alteração.");
+  }
+
+  const existingList = await getProducts();
+  const current = existingList.find((p) => p.id === cleanId);
+  if (!current) {
+    throw new Error("Produto não encontrado no cadastro.");
+  }
+
+  const nextCod =
+    updates.cod_produto !== undefined
+      ? String(updates.cod_produto).trim().toUpperCase()
+      : current.cod_produto;
+  const nextDesc =
+    updates.descricao !== undefined
+      ? String(updates.descricao).trim().toUpperCase()
+      : current.descricao;
+  const nextEan =
+    updates.ean !== undefined
+      ? String(updates.ean).replace(/\D/g, "")
+      : current.ean || "";
+  const nextBarra =
+    updates.barra !== undefined
+      ? String(updates.barra).trim().toUpperCase()
+      : current.barra || "";
+
+  if (!nextDesc) {
+    throw new Error("A descrição do produto é obrigatória.");
+  }
+  if (!nextEan && !nextBarra) {
+    throw new Error("Informe o código EAN-13 ou a Barra alfanumérica do produto.");
+  }
+
+  if (nextCod) {
+    const dupSku = existingList.find(
+      (p) =>
+        p.id !== cleanId &&
+        p.cod_produto.trim().toUpperCase() === nextCod.toUpperCase()
+    );
+    if (dupSku) {
+      throw new Error(
+        `O código "${nextCod}" já está em uso pelo produto "${dupSku.descricao}".`
+      );
+    }
+  }
+
+  const updatedItem: Produto = {
+    ...current,
+    id: cleanId,
+    cod_produto: nextCod || current.cod_produto,
+    descricao: nextDesc,
+    ean: nextEan,
+    barra: nextBarra,
+    updated_at: new Date().toISOString(),
+  };
+
+  const cfg = getSupabaseConfig();
+  if (cfg) {
+    try {
+      const patchPayload = {
+        cod_produto: updatedItem.cod_produto,
+        descricao: updatedItem.descricao,
+        ean: updatedItem.ean ? updatedItem.ean : null,
+        barra: updatedItem.barra ? updatedItem.barra : null,
+        updated_at: updatedItem.updated_at,
+      };
+      const res = await fetch(
+        `${cfg.url}/rest/v1/produtos?id=eq.${encodeURIComponent(cleanId)}`,
+        {
+          method: "PATCH",
+          headers: {
+            ...getSupabaseHeaders(cfg.key),
+            Prefer: "return=representation",
+          },
+          body: JSON.stringify(patchPayload),
+        }
+      );
+
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data) && data[0]) {
+          return fromDbRow(data[0]);
+        }
+      } else {
+        console.warn("Supabase PATCH /rest/v1/produtos retornou:", res.status, await res.text());
+      }
+    } catch (err) {
+      console.error("Erro ao atualizar produto no Supabase:", err);
+    }
+  }
+
+  // Fallback local
+  const local = readLocalProducts();
+  const idx = local.findIndex((p) => p.id === cleanId);
+  if (idx >= 0) {
+    local[idx] = updatedItem;
+  } else {
+    local.unshift(updatedItem);
+  }
+  atomicWrite(getProductsFilePath(), local);
+  return updatedItem;
 }
 
 /**

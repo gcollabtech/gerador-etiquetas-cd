@@ -64,6 +64,7 @@ import {
 interface WmsRecebimentoViewProps {
   currentUser?: PortalUser;
   onNavigateToLabels?: () => void;
+  onNavigateToProducts?: () => void;
 }
 
 type RecebimentoSubTab = "fila" | "leitor_danfe" | "conferencia" | "quarentena" | "finalizacao";
@@ -71,6 +72,7 @@ type RecebimentoSubTab = "fila" | "leitor_danfe" | "conferencia" | "quarentena" 
 export function WmsRecebimentoView({
   currentUser,
   onNavigateToLabels,
+  onNavigateToProducts,
 }: WmsRecebimentoViewProps) {
   const [activeTab, setActiveTab] = useState<RecebimentoSubTab>("fila");
 
@@ -1157,6 +1159,19 @@ export function WmsRecebimentoView({
                           {erpResult.resumoProdutos.novosProdutos
                             .map((p) => `${p.cod_produto} — ${p.descricao}`)
                             .join(" • ")}
+                        </div>
+                      )}
+
+                      {onNavigateToProducts && (
+                        <div className="pt-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={onNavigateToProducts}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--collab-mostarda)]/15 border border-[var(--collab-mostarda)]/40 text-[var(--collab-mostarda)] hover:bg-[var(--collab-mostarda)]/25 text-[11px] font-bold transition-all cursor-pointer"
+                          >
+                            <span>Abrir Cadastro Único de Produtos</span>
+                            <ArrowRight size={13} />
+                          </button>
                         </div>
                       )}
                     </div>

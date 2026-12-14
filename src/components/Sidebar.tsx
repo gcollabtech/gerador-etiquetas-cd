@@ -36,7 +36,13 @@ import {
   ClipboardCheck,
   ClipboardList,
   ExternalLink,
+  Database,
+  PlusCircle,
+  FileUp,
 } from "lucide-react";
+import type { ProductSubTab } from "@/components/ProductBarcodeView";
+
+export type { ProductSubTab };
 
 export type PortalTopic =
   | "config"
@@ -101,6 +107,14 @@ export interface SubTopicItem {
   badge?: string | number;
 }
 
+export interface ProductSubItem {
+  id: ProductSubTab;
+  title: string;
+  subtitle: string;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  badge?: string | number;
+}
+
 interface SidebarProps {
   activeModule: MainPortalModule;
   onSelectModule: (mod: MainPortalModule) => void;
@@ -108,6 +122,9 @@ interface SidebarProps {
   onSelectTopic: (topic: PortalTopic) => void;
   activeWmsTab?: WmsSubTab;
   onSelectWmsTab?: (tab: WmsSubTab) => void;
+  activeProductTab?: ProductSubTab;
+  onSelectProductTab?: (tab: ProductSubTab) => void;
+  totalProducts?: number;
   currentUser: PortalUser;
   onLogout: () => void;
   totalGenerated: number;
@@ -127,6 +144,9 @@ export function Sidebar({
   onSelectTopic,
   activeWmsTab = "janelas",
   onSelectWmsTab,
+  activeProductTab = "catalogo",
+  onSelectProductTab,
+  totalProducts,
   currentUser,
   onLogout,
   totalGenerated,
@@ -140,6 +160,7 @@ export function Sidebar({
 }: SidebarProps) {
   const [etiquetasMenuExpanded, setEtiquetasMenuExpanded] = useState(true);
   const [wmsMenuExpanded, setWmsMenuExpanded] = useState(true);
+  const [produtosMenuExpanded, setProdutosMenuExpanded] = useState(true);
 
   const wCm = Number(larguraCm) > 0 ? Number(larguraCm) : 10;
   const hCm = Number(alturaCm) > 0 ? Number(alturaCm) : 5;
@@ -175,10 +196,10 @@ export function Sidebar({
     },
     {
       id: "etiquetas_produto",
-      title: "4. Etiquetas de Produto",
-      subtitle: "Código de Barras EAN-13",
-      icon: Tag,
-      badge: "EAN-13",
+      title: "4. Produtos (Cadastro Único)",
+      subtitle: "Catálogo, inclusão, Excel & etiquetas",
+      icon: Package,
+      badge: totalProducts !== undefined ? `${totalProducts} SKUs` : "Central",
     },
     {
       id: "usuarios",
@@ -191,6 +212,37 @@ export function Sidebar({
       title: "6. Configurações Gerais",
       subtitle: "Parâmetros do portal",
       icon: Settings,
+    },
+  ];
+
+  const productSubItems: ProductSubItem[] = [
+    {
+      id: "catalogo",
+      title: "1. Catálogo de Produtos",
+      subtitle: "Consultar, alterar e excluir",
+      icon: Database,
+      badge: totalProducts !== undefined ? totalProducts : "Único",
+    },
+    {
+      id: "novo",
+      title: "2. Cadastrar Novo Produto",
+      subtitle: "Inclusão rápida com EAN/Barra",
+      icon: PlusCircle,
+      badge: "Novo",
+    },
+    {
+      id: "importar",
+      title: "3. Importar Planilha Excel",
+      subtitle: "Carga em massa (.xlsx / .csv)",
+      icon: FileUp,
+      badge: "Excel",
+    },
+    {
+      id: "impressao",
+      title: "4. Etiquetas de Produto",
+      subtitle: "Impressão EAN-13 / Code 128",
+      icon: Printer,
+      badge: "EAN-13",
     },
   ];
 
@@ -361,6 +413,7 @@ export function Sidebar({
             const isMainActive = activeModule === item.id;
             const isEtiquetas = item.id === "etiquetas";
             const isWms = item.id === "wms";
+            const isProdutos = item.id === "etiquetas_produto";
             const hasAccess = hasPermission(currentUser, item.id);
 
             return (
@@ -375,7 +428,10 @@ export function Sidebar({
                     if (isWms) {
                       setWmsMenuExpanded(true);
                     }
-                    if (isMobileOpen && !isEtiquetas && !isWms) {
+                    if (isProdutos) {
+                      setProdutosMenuExpanded(true);
+                    }
+                    if (isMobileOpen && !isEtiquetas && !isWms && !isProdutos) {
                       onToggleMobile();
                     }
                   }}
@@ -484,6 +540,30 @@ export function Sidebar({
                           className={`transition-transform duration-200 ${
                             isMainActive ? "text-white" : "text-[var(--muted)]"
                           } ${wmsMenuExpanded ? "" : "-rotate-90"}`}
+                        />
+                      </span>
+                    ) : isProdutos ? (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setProdutosMenuExpanded(!produtosMenuExpanded);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.stopPropagation();
+                            setProdutosMenuExpanded(!produtosMenuExpanded);
+                          }
+                        }}
+                        className="p-0.5 rounded hover:bg-black/10 cursor-pointer"
+                        title="Expandir/recolher submenus de Produtos"
+                      >
+                        <ChevronDown
+                          size={14}
+                          className={`transition-transform duration-200 ${
+                            isMainActive ? "text-white" : "text-[var(--muted)]"
+                          } ${produtosMenuExpanded ? "" : "-rotate-90"}`}
                         />
                       </span>
                     ) : (
@@ -600,6 +680,79 @@ export function Sidebar({
                             </div>
                           )}
                         </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Submenu for "4. Produtos (Cadastro Único)" */}
+                {isProdutos && produtosMenuExpanded && (
+                  <div className="pl-2 pr-1 py-1 space-y-1 border-l-2 border-[var(--collab-mostarda)]/50 ml-5 my-1.5 animate-fadeIn">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)] px-2 py-0.5 flex items-center justify-between">
+                      <span className="flex items-center gap-1.5">
+                        <Package size={11} className="text-[var(--collab-mostarda)]" />
+                        <span>Gestão de Produtos</span>
+                      </span>
+                      <span className="text-[9px] font-mono text-[var(--collab-mostarda)] font-semibold">
+                        Cadastro Único
+                      </span>
+                    </div>
+
+                    {productSubItems.map((psub) => {
+                      const PSubIcon = psub.icon;
+                      const isPSubActive = isMainActive && activeProductTab === psub.id;
+
+                      return (
+                        <button
+                          key={psub.id}
+                          type="button"
+                          onClick={() => {
+                            onSelectModule("etiquetas_produto");
+                            onSelectProductTab?.(psub.id);
+                            if (isMobileOpen) onToggleMobile();
+                          }}
+                          className={`w-full text-left rounded-lg p-2 text-xs transition-all flex items-center justify-between group cursor-pointer ${
+                            isPSubActive
+                              ? "bg-[var(--collab-mostarda)]/15 text-[var(--foreground)] border border-[var(--collab-mostarda)]/40 font-semibold"
+                              : "text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)]"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div
+                              className={`w-6 h-6 rounded flex items-center justify-center shrink-0 ${
+                                isPSubActive
+                                  ? "bg-[var(--collab-mostarda)] text-black"
+                                  : "bg-[var(--card)] border border-[var(--card-border)] text-[var(--collab-mostarda)]"
+                              }`}
+                            >
+                              <PSubIcon size={12} />
+                            </div>
+                            <div className="min-w-0">
+                              <div
+                                className={`text-xs truncate ${
+                                  isPSubActive ? "font-bold text-[var(--foreground)]" : "font-medium"
+                                }`}
+                              >
+                                {psub.title}
+                              </div>
+                              <div className="text-[10px] text-[var(--muted)] truncate">
+                                {psub.subtitle}
+                              </div>
+                            </div>
+                          </div>
+
+                          {psub.badge !== undefined && (
+                            <span
+                              className={`text-[9px] font-mono px-1.5 py-0.2 rounded font-bold shrink-0 ml-1 ${
+                                isPSubActive
+                                  ? "bg-[var(--collab-mostarda)] text-black"
+                                  : "bg-[var(--card)] text-[var(--muted)] border border-[var(--card-border)]"
+                              }`}
+                            >
+                              {psub.badge}
+                            </span>
+                          )}
+                        </button>
                       );
                     })}
                   </div>
