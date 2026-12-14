@@ -19,8 +19,24 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search") || undefined;
+    const cod_produto = searchParams.get("cod_produto") || undefined;
+    const descricao = searchParams.get("descricao") || undefined;
+    const ean = searchParams.get("ean") || undefined;
+    const barra = searchParams.get("barra") || undefined;
+    const ncm = searchParams.get("ncm") || undefined;
+    const fornecedor = searchParams.get("fornecedor") || undefined;
+    const tipo_produto = searchParams.get("tipo_produto") || undefined;
 
-    const products = await getProducts({ search });
+    const products = await getProducts({
+      search,
+      cod_produto,
+      descricao,
+      ean,
+      barra,
+      ncm,
+      fornecedor,
+      tipo_produto,
+    });
     return NextResponse.json(
       {
         success: true,
@@ -56,6 +72,7 @@ export async function POST(req: NextRequest) {
           descricao: String(item.descricao || "").trim().toUpperCase(),
           ean: item.ean ? String(item.ean).replace(/\D/g, "") : "",
           barra: item.barra ? String(item.barra).trim().toUpperCase() : "",
+          tipo_produto: item.tipo_produto,
         });
       }
 
@@ -100,6 +117,7 @@ export async function POST(req: NextRequest) {
         descricao: item.descricao,
         ean: item.ean,
         barra: item.barra,
+        tipo_produto: item.tipo_produto,
       },
       { rejectDuplicateSku: !item.id }
     );
@@ -152,6 +170,7 @@ export async function PUT(req: NextRequest) {
       descricao: item.descricao,
       ean: item.ean ?? "",
       barra: item.barra ?? "",
+      tipo_produto: item.tipo_produto,
       ncm: item.ncm,
       cest: item.cest,
       cfop_padrao: item.cfop_padrao,

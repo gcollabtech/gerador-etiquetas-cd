@@ -1,9 +1,65 @@
+export type TipoProduto = "AC" | "MP" | "SE" | "MC";
+
+export const TIPO_PRODUTO_LIST: {
+  code: TipoProduto;
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+}[] = [
+  {
+    code: "AC",
+    label: "AC — Produto Acabado",
+    shortLabel: "Produto Acabado",
+    badgeClass: "bg-emerald-500/15 text-emerald-500 border-emerald-500/30",
+  },
+  {
+    code: "MP",
+    label: "MP — Matéria Prima",
+    shortLabel: "Matéria Prima",
+    badgeClass: "bg-amber-500/15 text-amber-500 border-amber-500/30",
+  },
+  {
+    code: "SE",
+    label: "SE — Serviço",
+    shortLabel: "Serviço",
+    badgeClass: "bg-violet-500/15 text-violet-500 border-violet-500/30",
+  },
+  {
+    code: "MC",
+    label: "MC — Material de Consumo",
+    shortLabel: "Material de Consumo",
+    badgeClass: "bg-sky-500/15 text-sky-500 border-sky-500/30",
+  },
+];
+
+export const TIPO_PRODUTO_MAP: Record<TipoProduto, (typeof TIPO_PRODUTO_LIST)[number]> = {
+  AC: TIPO_PRODUTO_LIST[0]!,
+  MP: TIPO_PRODUTO_LIST[1]!,
+  SE: TIPO_PRODUTO_LIST[2]!,
+  MC: TIPO_PRODUTO_LIST[3]!,
+};
+
+export function normalizeTipoProduto(raw?: string | null, fallback: TipoProduto = "AC"): TipoProduto {
+  if (!raw) return fallback;
+  const clean = String(raw)
+    .trim()
+    .toUpperCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  if (clean === "AC" || clean.includes("ACABADO")) return "AC";
+  if (clean === "MP" || clean.includes("MATERIA") || clean.includes("PRIMA")) return "MP";
+  if (clean === "SE" || clean.includes("SERVICO")) return "SE";
+  if (clean === "MC" || clean.includes("CONSUMO")) return "MC";
+  return fallback;
+}
+
 export interface Produto {
   id: string; // produto(id)
   cod_produto: string; // Código interno / SKU
   descricao: string; // Descrição do produto
   ean?: string; // Código de barras EAN-13 / GTIN numérico
   barra?: string; // Código de barras alfanumérico (Code 128 / interno)
+  tipo_produto?: TipoProduto; // AC = Produto Acabado | MP = Matéria Prima | SE = Serviço | MC = Material de Consumo
   // Dados Fiscais & Tributários associados ao produto/serviço (importados de XML ou editados manualmente)
   tipo_item?: "produto" | "servico";
   codigo_servico?: string;
@@ -31,8 +87,12 @@ export interface Produto {
 export interface ProdutoFiltros {
   search?: string;
   cod_produto?: string;
+  descricao?: string;
   ean?: string;
   barra?: string;
+  ncm?: string;
+  fornecedor?: string;
+  tipo_produto?: TipoProduto | string;
 }
 
 export interface ProdutoImportPreview {
@@ -40,6 +100,7 @@ export interface ProdutoImportPreview {
   descricao: string;
   ean?: string;
   barra?: string;
+  tipo_produto?: TipoProduto;
   tipo: "ean13" | "code128";
   status: "valid" | "warning" | "error";
   statusMessage?: string;

@@ -11,7 +11,7 @@ import {
   ORIGEM_MERCADORIA_LABELS,
   TIPO_PAGAMENTO_LABELS,
 } from "@/lib/fiscalTypes";
-import { Produto } from "@/lib/productTypes";
+import { Produto, TipoProduto, TIPO_PRODUTO_LIST, TIPO_PRODUTO_MAP, normalizeTipoProduto } from "@/lib/productTypes";
 import {
   fetchFornecedoresApi,
   createFornecedorApi,
@@ -332,6 +332,7 @@ export function FiscalPortalView({
   const openEditProdTax = (p: Produto) => {
     setEditingProdTax(p);
     setTaxForm({
+      tipo_produto: normalizeTipoProduto(p.tipo_produto, p.tipo_item === "servico" ? "SE" : "AC"),
       ncm: p.ncm || "",
       cest: p.cest || "",
       cfop_padrao: p.cfop_padrao || "",
@@ -1032,7 +1033,20 @@ export function FiscalPortalView({
                   {filteredProdutos.map((p) => (
                     <tr key={p.id} className="hover:bg-[var(--secondary)]/50 transition-colors">
                       <td className="py-3 px-4">
-                        <div className="font-mono font-bold text-[var(--collab-mostarda)]">{p.cod_produto}</div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-bold text-[var(--collab-mostarda)]">{p.cod_produto}</span>
+                          {(() => {
+                            const tp = TIPO_PRODUTO_MAP[normalizeTipoProduto(p.tipo_produto, p.tipo_item === "servico" ? "SE" : "AC")];
+                            return (
+                              <span
+                                className={`px-1.5 py-0.2 rounded border text-[9px] font-mono font-bold ${tp.badgeClass}`}
+                                title={tp.label}
+                              >
+                                {tp.code}
+                              </span>
+                            );
+                          })()}
+                        </div>
                         <div className="font-semibold text-[var(--foreground)] max-w-[230px] truncate">{p.descricao}</div>
                       </td>
                       <td className="py-3 px-4 font-mono text-[11px]">
@@ -1645,6 +1659,21 @@ export function FiscalPortalView({
             </div>
 
             <form onSubmit={handleSaveProdTax} className="space-y-3">
+              <div className="space-y-1">
+                <label className="font-bold block">Tipo de Produto</label>
+                <select
+                  value={taxForm.tipo_produto || "AC"}
+                  onChange={(e) => setTaxForm({ ...taxForm, tipo_produto: e.target.value as TipoProduto })}
+                  className="w-full px-3 py-2 bg-[var(--background)] border border-[var(--card-border)] rounded-xl font-bold cursor-pointer"
+                >
+                  {TIPO_PRODUTO_LIST.map((tp) => (
+                    <option key={tp.code} value={tp.code}>
+                      {tp.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <label className="font-bold block">NCM</label>

@@ -1,47 +1,46 @@
 import * as XLSX from "xlsx";
-import { Produto, ProdutoImportPreview, ProdutoFiltros } from "./productTypes";
+import { Produto, ProdutoImportPreview, ProdutoFiltros, TipoProduto, normalizeTipoProduto } from "./productTypes";
 import { validateAndNormalizeEan13, calcEan13CheckDigit } from "./ean13";
 
 /**
  * Gera e dispara o download do modelo oficial de planilha Excel (.xlsx)
- * com as colunas necessárias para cadastro em massa, incluindo EAN-13 e Barra Alfanumérica.
+ * com as colunas necessárias para cadastro em massa, incluindo tipo_produto (AC/MP/SE/MC), EAN-13 e Barra Alfanumérica.
  */
 export function downloadProductExcelTemplate(): void {
-  const headers = ["cod_produto", "descricao", "ean", "barra"];
+  const headers = ["cod_produto", "descricao", "tipo_produto", "ean", "barra"];
   const sampleData = [
     {
       cod_produto: "PRD-1001",
       descricao: "DETERGENTE LÍQUIDO NEUTRO 500ML",
+      tipo_produto: "AC",
       ean: "7891000315507",
       barra: "",
     },
     {
-      cod_produto: "PRD-1002",
-      descricao: "SABÃO EM PÓ CONCENTRADO 1KG",
+      cod_produto: "MP-2001",
+      descricao: "RESINA POLIETILENO ALTA DENSIDADE 25KG",
+      tipo_produto: "MP",
       ean: "7891234567895",
       barra: "",
     },
     {
-      cod_produto: "PRD-1003",
-      descricao: "ÁGUA SANITÁRIA CLORADA 2L",
-      ean: "7898912345678",
-      barra: "",
+      cod_produto: "SRV-3001",
+      descricao: "SERVIÇO DE MANUTENÇÃO PREVENTIVA EMPILHADEIRA",
+      tipo_produto: "SE",
+      ean: "",
+      barra: "SRV-MANUT-001",
     },
     {
-      cod_produto: "CX-MASTER-01",
-      descricao: "CAIXA MASTER FIO DENTAL 50UN",
+      cod_produto: "MC-4001",
+      descricao: "FITA ADESIVA TRANSPARENTE 48X50M (USO INTERNO)",
+      tipo_produto: "MC",
       ean: "",
-      barra: "CX-MASTER-FD-050",
-    },
-    {
-      cod_produto: "PLT-LOG-99",
-      descricao: "PALETE LOGÍSTICO REFRIGERADO",
-      ean: "",
-      barra: "PLT-R01-P02-N04",
+      barra: "MC-FITA-48X50",
     },
     {
       cod_produto: "PRD-1006",
       descricao: "PAPEL SULFITE A4 75G PCT 500 FLS",
+      tipo_produto: "MC",
       ean: "7891027116521",
       barra: "SULF-A4-75G",
     },
@@ -53,6 +52,7 @@ export function downloadProductExcelTemplate(): void {
   ws["!cols"] = [
     { wch: 18 }, // cod_produto
     { wch: 45 }, // descricao
+    { wch: 14 }, // tipo_produto (AC, MP, SE, MC)
     { wch: 18 }, // ean (numérico 12/13 dígitos)
     { wch: 22 }, // barra (alfanumérico / Code 128)
   ];
@@ -121,6 +121,7 @@ export async function parseProductsExcel(file: File): Promise<ParseExcelResult> 
     let descricao = "";
     let ean = "";
     let barra = "";
+    let tipoProdutoRaw = "";
 
     for (const [key, val] of Object.entries(row)) {
       const k = key.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -143,6 +144,13 @@ export async function parseProductsExcel(file: File): Promise<ParseExcelResult> 
         k === "desc"
       ) {
         if (!descricao) descricao = strVal;
+      } else if (
+        k === "tipo_produto" ||
+        k === "tipo" ||
+        k === "categoria" ||
+        k === "classe"
+      ) {
+        if (!tipoProdutoRaw) tipoProdutoRaw = strVal;
       } else if (
         k === "barra" ||
         k === "barras" ||
@@ -226,6 +234,7 @@ export async function parseProductsExcel(file: File): Promise<ParseExcelResult> 
       descricao: descricao.toUpperCase(),
       ean: ean || undefined,
       barra: barra || undefined,
+      tipo_produto: normalizeTipoProduto(tipoProdutoRaw, "AC"),
       tipo,
       status,
       statusMessage,
@@ -244,10 +253,22 @@ export async function parseProductsExcel(file: File): Promise<ParseExcelResult> 
 /**
  * Consulta lista de produtos no servidor / Supabase.
  */
-export async function fetchProductsApi(search?: string): Promise<Produto[]> {
-  const url = search
-    ? `/api/produtos?search=${encodeURIComponent(search)}`
-    : `/api/produtos`;
+export async function fetchProductsApi(searchOrFilters?: string | ProdutoFiltros): Promise<Produto[]> {
+  const params = new URLSearchParams();
+  if (typeof searchOrFilters === "string") {
+    if (searchOrFilters) params.set("search", searchOrFilters);
+  } else if (searchOrFilters) {
+    if (searchOrFilters.search) params.set("search", searchOrFilters.search);
+    if (searchOrFilters.cod_produto) params.set("cod_produto", searchOrFilters.cod_produto);
+    if (searchOrFilters.descricao) params.set("descricao", searchOrFilters.descricao);
+    if (searchOrFilters.ean) params.set("ean", searchOrFilters.ean);
+    if (searchOrFilters.barra) params.set("barra", searchOrFilters.barra);
+    if (searchOrFilters.ncm) params.set("ncm", searchOrFilters.ncm);
+    if (searchOrFilters.fornecedor) params.set("fornecedor", searchOrFilters.fornecedor);
+    if (searchOrFilters.tipo_produto) params.set("tipo_produto", searchOrFilters.tipo_produto);
+  }
+  const qs = params.toString();
+  const url = qs ? `/api/produtos?${qs}` : `/api/produtos`;
 
   const res = await fetch(url, { cache: "no-store" });
   if (!res.ok) {
@@ -265,6 +286,7 @@ export async function createProductApi(item: {
   descricao: string;
   ean?: string;
   barra?: string;
+  tipo_produto?: TipoProduto;
 }): Promise<Produto> {
   const res = await fetch("/api/produtos", {
     method: "POST",
@@ -289,7 +311,8 @@ export async function updateProductApi(
     descricao: string;
     ean?: string;
     barra?: string;
-  }
+    tipo_produto?: TipoProduto;
+  } & Partial<Produto>
 ): Promise<Produto> {
   const res = await fetch("/api/produtos", {
     method: "PUT",
@@ -308,7 +331,7 @@ export async function updateProductApi(
  * Salva lote de produtos importados no banco de dados.
  */
 export async function saveProductsBatchApi(
-  items: { cod_produto: string; descricao: string; ean?: string; barra?: string }[]
+  items: { cod_produto: string; descricao: string; ean?: string; barra?: string; tipo_produto?: TipoProduto }[]
 ): Promise<{ count: number; products: Produto[] }> {
   const res = await fetch("/api/produtos", {
     method: "POST",

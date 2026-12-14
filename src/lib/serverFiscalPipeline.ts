@@ -48,6 +48,7 @@ export async function processAndPersistNfeXml(
       descricao: item.descricao,
       ean: item.ean,
       barra: item.barra,
+      tipo_produto: item.tipo_item === "servico" ? "SE" : "AC",
       tipo_item: item.tipo_item,
       codigo_servico: item.codigo_servico || item.impostos.codigo_servico,
       aliq_iss: item.impostos.iss_aliq || undefined,

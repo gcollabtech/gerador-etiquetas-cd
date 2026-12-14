@@ -7,7 +7,14 @@ import {
   PRESETS_PRODUTO,
   ProductLabelPreset,
 } from "@/lib/productLabelTypes";
-import { Produto, ProdutoImportPreview } from "@/lib/productTypes";
+import {
+  Produto,
+  ProdutoImportPreview,
+  TipoProduto,
+  TIPO_PRODUTO_LIST,
+  TIPO_PRODUTO_MAP,
+  normalizeTipoProduto,
+} from "@/lib/productTypes";
 import {
   calcEan13CheckDigit,
   validateAndNormalizeEan13,
@@ -93,10 +100,17 @@ export function ProductBarcodeView({
   const [formatoEanEspacado, setFormatoEanEspacado] = useState(false);
   const [descFontPt, setDescFontPt] = useState<number>(0);
 
-  // Catálogo de produtos no banco de dados
+  // Catálogo de produtos no banco de dados e filtros dedicados
   const [dbProducts, setDbProducts] = useState<Produto[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const [filterCodigo, setFilterCodigo] = useState("");
+  const [filterDescricao, setFilterDescricao] = useState("");
+  const [filterEan, setFilterEan] = useState("");
+  const [filterBarra, setFilterBarra] = useState("");
+  const [filterNcmFornecedor, setFilterNcmFornecedor] = useState("");
+  const [filterTipoProduto, setFilterTipoProduto] = useState<"TODOS" | TipoProduto>("TODOS");
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(true);
   const [codeTypeFilter, setCodeTypeFilter] = useState<"todos" | "ean13" | "barra">("todos");
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set());
   const [bulkQuantity, setBulkQuantity] = useState<number>(1);
@@ -125,6 +139,7 @@ export function ProductBarcodeView({
   const [formEan, setFormEan] = useState("");
   const [formBarra, setFormBarra] = useState("");
   const [formCodigoProduto, setFormCodigoProduto] = useState("");
+  const [formTipoProduto, setFormTipoProduto] = useState<TipoProduto>("AC");
   const [formQuantidade, setFormQuantidade] = useState<number>(1);
   const [formAddToQueue, setFormAddToQueue] = useState(false);
   const [isSavingForm, setIsSavingForm] = useState(false);
@@ -186,16 +201,53 @@ export function ProductBarcodeView({
   const catalogStats = useMemo(() => {
     let comEan = 0;
     let comBarra = 0;
+    const byType: Record<TipoProduto, number> = { AC: 0, MP: 0, SE: 0, MC: 0 };
     for (const p of dbProducts) {
       if (p.ean) comEan++;
       if (p.barra) comBarra++;
+      const tp = normalizeTipoProduto(p.tipo_produto, p.tipo_item === "servico" ? "SE" : "AC");
+      byType[tp]++;
     }
     return {
       total: dbProducts.length,
       comEan,
       comBarra,
+      byType,
     };
   }, [dbProducts]);
+
+  const activeFiltersCount = useMemo(() => {
+    let count = 0;
+    if (searchTerm.trim()) count++;
+    if (filterCodigo.trim()) count++;
+    if (filterDescricao.trim()) count++;
+    if (filterEan.trim()) count++;
+    if (filterBarra.trim()) count++;
+    if (filterNcmFornecedor.trim()) count++;
+    if (filterTipoProduto !== "TODOS") count++;
+    if (codeTypeFilter !== "todos") count++;
+    return count;
+  }, [
+    searchTerm,
+    filterCodigo,
+    filterDescricao,
+    filterEan,
+    filterBarra,
+    filterNcmFornecedor,
+    filterTipoProduto,
+    codeTypeFilter,
+  ]);
+
+  const handleClearAllFilters = () => {
+    setSearchTerm("");
+    setFilterCodigo("");
+    setFilterDescricao("");
+    setFilterEan("");
+    setFilterBarra("");
+    setFilterNcmFornecedor("");
+    setFilterTipoProduto("TODOS");
+    setCodeTypeFilter("todos");
+  };
 
   // Troca de preset dimensional
   const handleSelectPreset = (p: ProductLabelPreset) => {
@@ -207,21 +259,62 @@ export function ProductBarcodeView({
     }
   };
 
-  // Produtos filtrados pela busca e tipo de código (incluindo Barra alfanumérica)
+  // Produtos filtrados pela busca geral + filtros dedicados (Código, Descrição, EAN, Barra, NCM/Fornecedor, Tipo)
   const filteredProducts = useMemo(() => {
     return dbProducts.filter((p) => {
+      const pTipo = normalizeTipoProduto(p.tipo_produto, p.tipo_item === "servico" ? "SE" : "AC");
+
       if (codeTypeFilter === "ean13" && !p.ean) return false;
       if (codeTypeFilter === "barra" && !p.barra) return false;
-      if (!searchTerm.trim()) return true;
-      const term = searchTerm.trim().toLowerCase();
-      return (
-        p.descricao.toLowerCase().includes(term) ||
-        p.cod_produto.toLowerCase().includes(term) ||
-        (p.ean && p.ean.includes(term)) ||
-        (p.barra && p.barra.toLowerCase().includes(term))
-      );
+      if (filterTipoProduto !== "TODOS" && pTipo !== filterTipoProduto) return false;
+
+      if (filterCodigo.trim()) {
+        if (!p.cod_produto.toLowerCase().includes(filterCodigo.trim().toLowerCase())) return false;
+      }
+      if (filterDescricao.trim()) {
+        if (!p.descricao.toLowerCase().includes(filterDescricao.trim().toLowerCase())) return false;
+      }
+      if (filterEan.trim()) {
+        const cleanEanTerm = filterEan.trim().replace(/\D/g, "") || filterEan.trim().toLowerCase();
+        if (!(p.ean || "").toLowerCase().includes(cleanEanTerm)) return false;
+      }
+      if (filterBarra.trim()) {
+        if (!(p.barra || "").toLowerCase().includes(filterBarra.trim().toLowerCase())) return false;
+      }
+      if (filterNcmFornecedor.trim()) {
+        const nfTerm = filterNcmFornecedor.trim().toLowerCase();
+        const matchNcm = (p.ncm || "").toLowerCase().includes(nfTerm);
+        const matchForn = (p.fornecedor_nome || "").toLowerCase().includes(nfTerm);
+        const matchServ = (p.codigo_servico || "").toLowerCase().includes(nfTerm);
+        if (!matchNcm && !matchForn && !matchServ) return false;
+      }
+
+      if (searchTerm.trim()) {
+        const term = searchTerm.trim().toLowerCase();
+        const matchesGlobal =
+          p.descricao.toLowerCase().includes(term) ||
+          p.cod_produto.toLowerCase().includes(term) ||
+          (p.ean && p.ean.toLowerCase().includes(term)) ||
+          (p.barra && p.barra.toLowerCase().includes(term)) ||
+          (p.ncm && p.ncm.toLowerCase().includes(term)) ||
+          (p.fornecedor_nome && p.fornecedor_nome.toLowerCase().includes(term)) ||
+          pTipo.toLowerCase() === term;
+        if (!matchesGlobal) return false;
+      }
+
+      return true;
     });
-  }, [dbProducts, searchTerm, codeTypeFilter]);
+  }, [
+    dbProducts,
+    searchTerm,
+    filterCodigo,
+    filterDescricao,
+    filterEan,
+    filterBarra,
+    filterNcmFornecedor,
+    filterTipoProduto,
+    codeTypeFilter,
+  ]);
 
   const resetProductForm = () => {
     setEditingProduct(null);
@@ -229,6 +322,7 @@ export function ProductBarcodeView({
     setFormEan("");
     setFormBarra("");
     setFormCodigoProduto("");
+    setFormTipoProduto("AC");
     setFormQuantidade(1);
     setFormAddToQueue(false);
     setFormError(null);
@@ -245,6 +339,7 @@ export function ProductBarcodeView({
     setFormDescricao(p.descricao || "");
     setFormEan(p.ean || "");
     setFormBarra(p.barra || "");
+    setFormTipoProduto(normalizeTipoProduto(p.tipo_produto, p.tipo_item === "servico" ? "SE" : "AC"));
     setFormQuantidade(1);
     setFormAddToQueue(false);
     setFormError(null);
@@ -429,6 +524,7 @@ export function ProductBarcodeView({
           descricao: p.descricao,
           ean: p.ean || "",
           barra: p.barra || "",
+          tipo_produto: p.tipo_produto || "AC",
         }))
       );
 
@@ -519,6 +615,7 @@ export function ProductBarcodeView({
           descricao: descClean,
           ean: normalizedEan,
           barra: barraClean,
+          tipo_produto: formTipoProduto,
         });
 
         setDbProducts((prev) =>
@@ -553,6 +650,7 @@ export function ProductBarcodeView({
           descricao: descClean,
           ean: normalizedEan || undefined,
           barra: barraClean || undefined,
+          tipo_produto: formTipoProduto,
         });
 
         await loadProducts();
@@ -864,32 +962,119 @@ export function ProductBarcodeView({
             </div>
           </div>
 
-          {/* Barra de Filtros e Ações Rápidas */}
-          <div className="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-4 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-            <div className="relative flex-1">
-              <Search
-                size={16}
-                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]"
-              />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Buscar por Descrição, Código SKU (cod_produto), EAN-13 ou Barra Alfanumérica..."
-                className="w-full pl-10 pr-8 py-2 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
-              />
-              {searchTerm && (
+          {/* Barra de Pesquisa e Filtros Dedicados (Código, Descrição, EAN, Barra, NCM/Fornecedor, Tipo de Produto) */}
+          <div className="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-4 shadow-sm space-y-3">
+            <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+              <div className="relative flex-1">
+                <Search
+                  size={16}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]"
+                />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Pesquisa rápida geral (Código, Descrição, EAN, Barra, NCM ou Fornecedor)..."
+                  className="w-full pl-10 pr-8 py-2 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm("")}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setSearchTerm("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
+                  onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                    showAdvancedFilters || activeFiltersCount > 0
+                      ? "border-[var(--collab-mostarda)] bg-[var(--collab-mostarda)]/10 text-[var(--collab-mostarda)]"
+                      : "border-[var(--card-border)] bg-[var(--background)] text-[var(--foreground)] hover:bg-[var(--secondary)]"
+                  }`}
                 >
-                  ✕
+                  <Filter size={14} />
+                  <span>Filtros</span>
+                  {activeFiltersCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-[var(--collab-mostarda)] text-[#080808] text-[10px] font-mono font-extrabold">
+                      {activeFiltersCount}
+                    </span>
+                  )}
                 </button>
-              )}
+
+                {activeFiltersCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearAllFilters}
+                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-500 text-xs font-bold cursor-pointer"
+                  >
+                    <X size={13} />
+                    <span>Limpar</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={loadProducts}
+                  disabled={isLoadingProducts}
+                  className="p-2 rounded-xl border border-[var(--card-border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-[var(--muted)] hover:text-[var(--foreground)] transition-all cursor-pointer"
+                  title="Atualizar lista do banco"
+                >
+                  <RefreshCw size={15} className={isLoadingProducts ? "animate-spin" : ""} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenCreateForm}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--collab-mostarda)] hover:bg-[var(--mostarda-300)] text-[#080808] text-xs font-bold shadow-sm transition-all cursor-pointer"
+                >
+                  <Plus size={14} />
+                  <span>Incluir Produto</span>
+                </button>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Filtros Rápidos por Tipo de Produto (AC / MP / SE / MC) e Código de Barras */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--card-border)]">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)] mr-1">
+                  Tipo:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFilterTipoProduto("TODOS")}
+                  className={`px-2.5 py-1 rounded-lg border cursor-pointer transition-all ${
+                    filterTipoProduto === "TODOS"
+                      ? "bg-[var(--collab-mostarda)] border-[var(--collab-mostarda)] text-[#080808] font-bold"
+                      : "bg-[var(--background)] border-[var(--card-border)] text-[var(--muted)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  Todos ({catalogStats.total})
+                </button>
+                {TIPO_PRODUTO_LIST.map((tp) => (
+                  <button
+                    key={tp.code}
+                    type="button"
+                    onClick={() =>
+                      setFilterTipoProduto(filterTipoProduto === tp.code ? "TODOS" : tp.code)
+                    }
+                    className={`px-2.5 py-1 rounded-lg border cursor-pointer transition-all ${
+                      filterTipoProduto === tp.code
+                        ? "bg-[var(--collab-mostarda)] border-[var(--collab-mostarda)] text-[#080808] font-bold"
+                        : "bg-[var(--background)] border-[var(--card-border)] text-[var(--muted)] hover:text-[var(--foreground)]"
+                    }`}
+                    title={tp.label}
+                  >
+                    <strong>{tp.code}</strong> — {tp.shortLabel} ({catalogStats.byType[tp.code]})
+                  </button>
+                ))}
+              </div>
+
               <div className="inline-flex items-center rounded-xl border border-[var(--card-border)] bg-[var(--background)] p-0.5 text-[11px] font-semibold">
                 <button
                   type="button"
@@ -900,7 +1085,7 @@ export function ProductBarcodeView({
                       : "text-[var(--muted)] hover:text-[var(--foreground)]"
                   }`}
                 >
-                  Todos ({catalogStats.total})
+                  Todos Cód.
                 </button>
                 <button
                   type="button"
@@ -911,7 +1096,7 @@ export function ProductBarcodeView({
                       : "text-[var(--muted)] hover:text-[var(--foreground)]"
                   }`}
                 >
-                  EAN-13 ({catalogStats.comEan})
+                  EAN ({catalogStats.comEan})
                 </button>
                 <button
                   type="button"
@@ -925,26 +1110,77 @@ export function ProductBarcodeView({
                   Barra Alfa ({catalogStats.comBarra})
                 </button>
               </div>
-
-              <button
-                type="button"
-                onClick={loadProducts}
-                disabled={isLoadingProducts}
-                className="p-2 rounded-xl border border-[var(--card-border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-[var(--muted)] hover:text-[var(--foreground)] transition-all cursor-pointer"
-                title="Atualizar lista do banco"
-              >
-                <RefreshCw size={15} className={isLoadingProducts ? "animate-spin" : ""} />
-              </button>
-
-              <button
-                type="button"
-                onClick={handleOpenCreateForm}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--collab-mostarda)] hover:bg-[var(--mostarda-300)] text-[#080808] text-xs font-bold shadow-sm transition-all cursor-pointer"
-              >
-                <Plus size={14} />
-                <span>Incluir Produto</span>
-              </button>
             </div>
+
+            {/* Grade de Filtros Específicos por Campo */}
+            {showAdvancedFilters && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-2 border-t border-[var(--card-border)] text-xs">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase text-[var(--muted)] block">
+                    Código / SKU
+                  </label>
+                  <input
+                    type="text"
+                    value={filterCodigo}
+                    onChange={(e) => setFilterCodigo(e.target.value)}
+                    placeholder="Ex: PRD-1001"
+                    className="w-full px-2.5 py-1.5 bg-[var(--background)] border border-[var(--card-border)] rounded-lg text-xs font-mono text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase text-[var(--muted)] block">
+                    Descrição
+                  </label>
+                  <input
+                    type="text"
+                    value={filterDescricao}
+                    onChange={(e) => setFilterDescricao(e.target.value)}
+                    placeholder="Ex: DETERGENTE"
+                    className="w-full px-2.5 py-1.5 bg-[var(--background)] border border-[var(--card-border)] rounded-lg text-xs text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase text-[var(--muted)] block">
+                    EAN / GTIN
+                  </label>
+                  <input
+                    type="text"
+                    value={filterEan}
+                    onChange={(e) => setFilterEan(e.target.value)}
+                    placeholder="Ex: 7891000..."
+                    className="w-full px-2.5 py-1.5 bg-[var(--background)] border border-[var(--card-border)] rounded-lg text-xs font-mono text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase text-[var(--muted)] block">
+                    Barra Alfanumérica
+                  </label>
+                  <input
+                    type="text"
+                    value={filterBarra}
+                    onChange={(e) => setFilterBarra(e.target.value)}
+                    placeholder="Ex: CX-MASTER"
+                    className="w-full px-2.5 py-1.5 bg-[var(--background)] border border-[var(--card-border)] rounded-lg text-xs font-mono text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase text-[var(--muted)] block">
+                    NCM / Fornecedor
+                  </label>
+                  <input
+                    type="text"
+                    value={filterNcmFornecedor}
+                    onChange={(e) => setFilterNcmFornecedor(e.target.value)}
+                    placeholder="Ex: 34022000 ou Fornecedor"
+                    className="w-full px-2.5 py-1.5 bg-[var(--background)] border border-[var(--card-border)] rounded-lg text-xs text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Barra de Ações em Lote para Itens Selecionados */}
@@ -1019,6 +1255,7 @@ export function ProductBarcodeView({
                       </button>
                     </th>
                     <th className="py-3 px-4">Código (cod_produto)</th>
+                    <th className="py-3 px-4">Tipo</th>
                     <th className="py-3 px-4">Descrição do Produto</th>
                     <th className="py-3 px-4">EAN-13</th>
                     <th className="py-3 px-4">Barra Alfanumérica</th>
@@ -1029,7 +1266,7 @@ export function ProductBarcodeView({
                 <tbody className="divide-y divide-[var(--card-border)]">
                   {filteredProducts.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-[var(--muted)]">
+                      <td colSpan={8} className="py-12 text-center text-[var(--muted)]">
                         {isLoadingProducts ? (
                           <div className="flex items-center justify-center gap-2">
                             <RefreshCw size={16} className="animate-spin text-[var(--collab-mostarda)]" />
@@ -1053,6 +1290,11 @@ export function ProductBarcodeView({
                   ) : (
                     filteredProducts.map((p) => {
                       const isSelected = selectedProductIds.has(p.id);
+                      const tipoCode = normalizeTipoProduto(
+                        p.tipo_produto,
+                        p.tipo_item === "servico" ? "SE" : "AC"
+                      );
+                      const tipoMeta = TIPO_PRODUTO_MAP[tipoCode];
                       return (
                         <tr
                           key={p.id}
@@ -1078,15 +1320,19 @@ export function ProductBarcodeView({
                               {p.cod_produto}
                             </span>
                           </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold ${tipoMeta.badgeClass}`}
+                              title={tipoMeta.label}
+                            >
+                              <span>{tipoMeta.code}</span>
+                              <span className="font-sans font-semibold opacity-90">
+                                {tipoMeta.shortLabel}
+                              </span>
+                            </span>
+                          </td>
                           <td className="py-3 px-4 font-semibold text-[var(--foreground)] max-w-xs">
-                            <div className="truncate flex items-center gap-1.5">
-                              {p.tipo_item === "servico" && (
-                                <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-extrabold bg-violet-500/15 text-violet-500 border border-violet-500/30 shrink-0">
-                                  SERVIÇO
-                                </span>
-                              )}
-                              <span className="truncate">{p.descricao}</span>
-                            </div>
+                            <div className="truncate">{p.descricao}</div>
                             {(p.ncm || p.cfop_padrao || p.codigo_servico || p.fornecedor_nome) && (
                               <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-mono font-normal text-[var(--muted)]">
                                 {p.ncm && (
@@ -1258,7 +1504,24 @@ export function ProductBarcodeView({
                   />
                 </div>
 
-                <div className="sm:col-span-2 space-y-1">
+                <div className="space-y-1">
+                  <label className="font-bold text-[var(--foreground)] block">
+                    Tipo de Produto * :
+                  </label>
+                  <select
+                    value={formTipoProduto}
+                    onChange={(e) => setFormTipoProduto(e.target.value as TipoProduto)}
+                    className="w-full px-3 py-2.5 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs font-bold text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)] cursor-pointer"
+                  >
+                    {TIPO_PRODUTO_LIST.map((tp) => (
+                      <option key={tp.code} value={tp.code}>
+                        {tp.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
                   <label className="font-bold text-[var(--foreground)] block">
                     Descrição do Produto * :
                   </label>
@@ -2022,17 +2285,36 @@ export function ProductBarcodeView({
             )}
 
             <form onSubmit={(e) => handleSaveManualProduct(e)} className="space-y-4">
-              <div className="space-y-1">
-                <label className="font-bold text-[var(--foreground)] block">
-                  Código Interno / SKU (cod_produto):
-                </label>
-                <input
-                  type="text"
-                  value={formCodigoProduto}
-                  onChange={(e) => setFormCodigoProduto(e.target.value.toUpperCase())}
-                  placeholder="PRD-1007"
-                  className="w-full px-3 py-2 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs font-mono font-bold text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="font-bold text-[var(--foreground)] block">
+                    Código Interno / SKU:
+                  </label>
+                  <input
+                    type="text"
+                    value={formCodigoProduto}
+                    onChange={(e) => setFormCodigoProduto(e.target.value.toUpperCase())}
+                    placeholder="PRD-1007"
+                    className="w-full px-3 py-2 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs font-mono font-bold text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-bold text-[var(--foreground)] block">
+                    Tipo de Produto * :
+                  </label>
+                  <select
+                    value={formTipoProduto}
+                    onChange={(e) => setFormTipoProduto(e.target.value as TipoProduto)}
+                    className="w-full px-3 py-2 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs font-bold text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)] cursor-pointer"
+                  >
+                    {TIPO_PRODUTO_LIST.map((tp) => (
+                      <option key={tp.code} value={tp.code}>
+                        {tp.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="space-y-1">

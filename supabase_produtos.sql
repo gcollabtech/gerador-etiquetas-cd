@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS produtos (
 ALTER TABLE produtos ADD COLUMN IF NOT EXISTS barra TEXT;
 ALTER TABLE produtos ALTER COLUMN ean DROP NOT NULL;
 ALTER TABLE produtos ALTER COLUMN ean SET DEFAULT '';
+ALTER TABLE produtos ADD COLUMN IF NOT EXISTS tipo_produto TEXT NOT NULL DEFAULT 'AC';
+CREATE INDEX IF NOT EXISTS idx_produtos_tipo_produto ON produtos (tipo_produto);
 
 -- Índices para alta performance de consulta, filtros e ordenação
 CREATE INDEX IF NOT EXISTS idx_produtos_cod_produto ON produtos (cod_produto);

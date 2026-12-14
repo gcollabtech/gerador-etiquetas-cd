@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { Produto, ProdutoFiltros, SEED_PRODUTOS } from "./productTypes";
+import { Produto, ProdutoFiltros, SEED_PRODUTOS, TipoProduto, normalizeTipoProduto } from "./productTypes";
 
 function getSupabaseConfig(): { url: string; key: string } | null {
   const url =
@@ -71,16 +71,21 @@ function readLocalProducts(): Produto[] {
 }
 
 function toDbRow(p: Produto): Record<string, any> {
+  const tipoProd: TipoProduto = normalizeTipoProduto(
+    p.tipo_produto,
+    p.tipo_item === "servico" ? "SE" : "AC"
+  );
   const row: Record<string, any> = {
     id: p.id || crypto.randomUUID(),
     cod_produto: String(p.cod_produto || "").trim().toUpperCase(),
     descricao: String(p.descricao || "").trim().toUpperCase(),
     ean: p.ean ? String(p.ean).replace(/\D/g, "") : "",
     barra: p.barra ? String(p.barra).trim().toUpperCase() : null,
+    tipo_produto: tipoProd,
+    tipo_item: tipoProd === "SE" ? "servico" : "produto",
     updated_at: new Date().toISOString(),
   };
 
-  if (p.tipo_item !== undefined) row.tipo_item = p.tipo_item || "produto";
   if (p.codigo_servico !== undefined) row.codigo_servico = p.codigo_servico || null;
   if (p.aliq_iss !== undefined) row.aliq_iss = p.aliq_iss ?? null;
   if (p.ncm !== undefined) row.ncm = p.ncm || null;
@@ -106,13 +111,18 @@ function toDbRow(p: Produto): Record<string, any> {
 }
 
 function fromDbRow(row: any): Produto {
+  const tipoProd = normalizeTipoProduto(
+    row.tipo_produto,
+    row.tipo_item === "servico" ? "SE" : "AC"
+  );
   return {
     id: String(row.id),
     cod_produto: String(row.cod_produto || ""),
     descricao: String(row.descricao || ""),
     ean: row.ean ? String(row.ean) : "",
     barra: row.barra ? String(row.barra) : "",
-    tipo_item: row.tipo_item === "servico" ? "servico" : "produto",
+    tipo_produto: tipoProd,
+    tipo_item: tipoProd === "SE" ? "servico" : "produto",
     codigo_servico: row.codigo_servico || undefined,
     aliq_iss: row.aliq_iss !== null && row.aliq_iss !== undefined ? Number(row.aliq_iss) : undefined,
     ncm: row.ncm || undefined,
@@ -139,14 +149,64 @@ function fromDbRow(row: any): Produto {
   };
 }
 
+function applyProductFilters(list: Produto[], filters?: ProdutoFiltros): Produto[] {
+  if (!filters) return list;
+  let result = list;
+
+  if (filters.search && filters.search.trim()) {
+    const term = filters.search.trim().toLowerCase();
+    result = result.filter(
+      (p) =>
+        p.descricao.toLowerCase().includes(term) ||
+        p.cod_produto.toLowerCase().includes(term) ||
+        (p.ean && p.ean.toLowerCase().includes(term)) ||
+        (p.barra && p.barra.toLowerCase().includes(term)) ||
+        (p.ncm && p.ncm.toLowerCase().includes(term)) ||
+        (p.fornecedor_nome && p.fornecedor_nome.toLowerCase().includes(term))
+    );
+  }
+  if (filters.cod_produto && filters.cod_produto.trim()) {
+    const term = filters.cod_produto.trim().toLowerCase();
+    result = result.filter((p) => p.cod_produto.toLowerCase().includes(term));
+  }
+  if (filters.descricao && filters.descricao.trim()) {
+    const term = filters.descricao.trim().toLowerCase();
+    result = result.filter((p) => p.descricao.toLowerCase().includes(term));
+  }
+  if (filters.ean && filters.ean.trim()) {
+    const term = filters.ean.trim().replace(/\D/g, "") || filters.ean.trim().toLowerCase();
+    result = result.filter((p) => (p.ean || "").toLowerCase().includes(term));
+  }
+  if (filters.barra && filters.barra.trim()) {
+    const term = filters.barra.trim().toLowerCase();
+    result = result.filter((p) => (p.barra || "").toLowerCase().includes(term));
+  }
+  if (filters.ncm && filters.ncm.trim()) {
+    const term = filters.ncm.trim().toLowerCase();
+    result = result.filter((p) => (p.ncm || "").toLowerCase().includes(term));
+  }
+  if (filters.fornecedor && filters.fornecedor.trim()) {
+    const term = filters.fornecedor.trim().toLowerCase();
+    result = result.filter((p) => (p.fornecedor_nome || "").toLowerCase().includes(term));
+  }
+  if (filters.tipo_produto && filters.tipo_produto.trim() && filters.tipo_produto !== "TODOS") {
+    const target = normalizeTipoProduto(filters.tipo_produto);
+    result = result.filter(
+      (p) => normalizeTipoProduto(p.tipo_produto, p.tipo_item === "servico" ? "SE" : "AC") === target
+    );
+  }
+  return result;
+}
+
 /**
- * Consulta produtos com suporte a busca textual por descrição, código, EAN ou Barra.
+ * Consulta produtos com suporte a busca textual geral e filtros específicos
+ * (Código, Descrição, EAN, Barra, NCM, Fornecedor e Tipo de Produto).
  */
 export async function getProducts(filters?: ProdutoFiltros): Promise<Produto[]> {
   const cfg = getSupabaseConfig();
   if (cfg) {
     try {
-      let queryUrl = `${cfg.url}/rest/v1/produtos?select=*&order=created_at.desc`;
+      const queryUrl = `${cfg.url}/rest/v1/produtos?select=*&order=created_at.desc`;
       
       const res = await fetch(queryUrl, {
         headers: getSupabaseHeaders(cfg.key),
@@ -156,19 +216,7 @@ export async function getProducts(filters?: ProdutoFiltros): Promise<Produto[]> 
       if (res.ok) {
         const rows = await res.json();
         if (Array.isArray(rows)) {
-          let list = rows.map(fromDbRow);
-          
-          if (filters?.search) {
-            const term = filters.search.trim().toLowerCase();
-            list = list.filter(
-              (p) =>
-                p.descricao.toLowerCase().includes(term) ||
-                p.cod_produto.toLowerCase().includes(term) ||
-                (p.ean && p.ean.includes(term)) ||
-                (p.barra && p.barra.toLowerCase().includes(term))
-            );
-          }
-          return list;
+          return applyProductFilters(rows.map(fromDbRow), filters);
         }
       } else {
         console.warn("Supabase /rest/v1/produtos retornou status:", res.status);
@@ -179,20 +227,13 @@ export async function getProducts(filters?: ProdutoFiltros): Promise<Produto[]> 
   }
 
   // Fallback local (mais recentes primeiro)
-  let local = [...readLocalProducts()].sort((a, b) =>
-    String(b.created_at || "").localeCompare(String(a.created_at || ""))
-  );
-  if (filters?.search) {
-    const term = filters.search.trim().toLowerCase();
-    local = local.filter(
-      (p) =>
-        p.descricao.toLowerCase().includes(term) ||
-        p.cod_produto.toLowerCase().includes(term) ||
-        (p.ean && p.ean.includes(term)) ||
-        (p.barra && p.barra.toLowerCase().includes(term))
-    );
-  }
-  return local;
+  const local = [...readLocalProducts()]
+    .map((p) => ({
+      ...p,
+      tipo_produto: normalizeTipoProduto(p.tipo_produto, p.tipo_item === "servico" ? "SE" : "AC"),
+    }))
+    .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  return applyProductFilters(local, filters);
 }
 
 /**
@@ -221,12 +262,20 @@ export async function saveProduct(
     }
   }
 
+  const tipoProd = normalizeTipoProduto(
+    product.tipo_produto,
+    product.tipo_item === "servico" ? "SE" : "AC"
+  );
+
   const item: Produto = {
+    ...product,
     id: product.id || `prd-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
     cod_produto: codClean || `PRD-${Date.now().toString().slice(-5)}`,
     descricao: descClean,
     ean: eanClean,
     barra: barraClean,
+    tipo_produto: tipoProd,
+    tipo_item: tipoProd === "SE" ? "servico" : "produto",
     created_at: product.created_at || new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -324,6 +373,11 @@ export async function updateProduct(
     }
   }
 
+  const nextTipoProd =
+    updates.tipo_produto !== undefined
+      ? normalizeTipoProduto(updates.tipo_produto)
+      : normalizeTipoProduto(current.tipo_produto, current.tipo_item === "servico" ? "SE" : "AC");
+
   const updatedItem: Produto = {
     ...current,
     id: cleanId,
@@ -331,7 +385,8 @@ export async function updateProduct(
     descricao: nextDesc,
     ean: nextEan,
     barra: nextBarra,
-    tipo_item: updates.tipo_item !== undefined ? updates.tipo_item : current.tipo_item,
+    tipo_produto: nextTipoProd,
+    tipo_item: nextTipoProd === "SE" ? "servico" : "produto",
     codigo_servico: updates.codigo_servico !== undefined ? updates.codigo_servico : current.codigo_servico,
     aliq_iss: updates.aliq_iss !== undefined ? updates.aliq_iss : current.aliq_iss,
     ncm: updates.ncm !== undefined ? updates.ncm : current.ncm,
@@ -503,6 +558,7 @@ export interface SyncProductInput {
   descricao: string;
   ean?: string;
   barra?: string;
+  tipo_produto?: TipoProduto;
   tipo_item?: "produto" | "servico";
   codigo_servico?: string;
   aliq_iss?: number;
@@ -631,6 +687,7 @@ export async function syncMissingProductsToCatalog(items: SyncProductInput[]): P
           descricao: cleanDesc,
           ean: validEan,
           barra: barraFinal,
+          tipo_produto: normalizeTipoProduto(item.tipo_produto, item.tipo_item === "servico" ? "SE" : "AC"),
           tipo_item: item.tipo_item || "produto",
           codigo_servico: item.codigo_servico,
           aliq_iss: item.aliq_iss,
