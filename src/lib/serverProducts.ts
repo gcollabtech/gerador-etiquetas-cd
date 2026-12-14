@@ -75,7 +75,7 @@ function toDbRow(p: Produto): Record<string, any> {
     id: p.id || crypto.randomUUID(),
     cod_produto: String(p.cod_produto || "").trim().toUpperCase(),
     descricao: String(p.descricao || "").trim().toUpperCase(),
-    ean: p.ean ? String(p.ean).replace(/\D/g, "") : null,
+    ean: p.ean ? String(p.ean).replace(/\D/g, "") : "",
     barra: p.barra ? String(p.barra).trim().toUpperCase() : null,
     updated_at: new Date().toISOString(),
   };
@@ -187,28 +187,27 @@ export async function saveProduct(
 
   const cfg = getSupabaseConfig();
   if (cfg) {
-    try {
-      const dbRow = toDbRow(item);
-      const res = await fetch(`${cfg.url}/rest/v1/produtos`, {
-        method: "POST",
-        headers: {
-          ...getSupabaseHeaders(cfg.key),
-          Prefer: "resolution=merge-duplicates,return=representation",
-        },
-        body: JSON.stringify(dbRow),
-      });
+    const dbRow = toDbRow(item);
+    const res = await fetch(`${cfg.url}/rest/v1/produtos`, {
+      method: "POST",
+      headers: {
+        ...getSupabaseHeaders(cfg.key),
+        Prefer: "resolution=merge-duplicates,return=representation",
+      },
+      body: JSON.stringify(dbRow),
+    });
 
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data[0]) {
-          return fromDbRow(data[0]);
-        }
-      } else {
-        console.warn("Supabase POST /rest/v1/produtos retornou:", res.status, await res.text());
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data[0]) {
+        return fromDbRow(data[0]);
       }
-    } catch (err) {
-      console.error("Erro ao salvar produto no Supabase:", err);
+      return item;
     }
+
+    const errText = await res.text().catch(() => "");
+    console.error("Supabase POST /rest/v1/produtos falhou:", res.status, errText);
+    throw new Error(`Falha ao gravar produto no banco de dados (HTTP ${res.status}): ${errText || "erro desconhecido"}`);
   }
 
   // Fallback local
@@ -291,37 +290,36 @@ export async function updateProduct(
 
   const cfg = getSupabaseConfig();
   if (cfg) {
-    try {
-      const patchPayload = {
-        cod_produto: updatedItem.cod_produto,
-        descricao: updatedItem.descricao,
-        ean: updatedItem.ean ? updatedItem.ean : null,
-        barra: updatedItem.barra ? updatedItem.barra : null,
-        updated_at: updatedItem.updated_at,
-      };
-      const res = await fetch(
-        `${cfg.url}/rest/v1/produtos?id=eq.${encodeURIComponent(cleanId)}`,
-        {
-          method: "PATCH",
-          headers: {
-            ...getSupabaseHeaders(cfg.key),
-            Prefer: "return=representation",
-          },
-          body: JSON.stringify(patchPayload),
-        }
-      );
-
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data[0]) {
-          return fromDbRow(data[0]);
-        }
-      } else {
-        console.warn("Supabase PATCH /rest/v1/produtos retornou:", res.status, await res.text());
+    const patchPayload = {
+      cod_produto: updatedItem.cod_produto,
+      descricao: updatedItem.descricao,
+      ean: updatedItem.ean ? updatedItem.ean : "",
+      barra: updatedItem.barra ? updatedItem.barra : null,
+      updated_at: updatedItem.updated_at,
+    };
+    const res = await fetch(
+      `${cfg.url}/rest/v1/produtos?id=eq.${encodeURIComponent(cleanId)}`,
+      {
+        method: "PATCH",
+        headers: {
+          ...getSupabaseHeaders(cfg.key),
+          Prefer: "return=representation",
+        },
+        body: JSON.stringify(patchPayload),
       }
-    } catch (err) {
-      console.error("Erro ao atualizar produto no Supabase:", err);
+    );
+
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data[0]) {
+        return fromDbRow(data[0]);
+      }
+      return updatedItem;
     }
+
+    const errText = await res.text().catch(() => "");
+    console.error("Supabase PATCH /rest/v1/produtos falhou:", res.status, errText);
+    throw new Error(`Falha ao atualizar produto no banco de dados (HTTP ${res.status}): ${errText || "erro desconhecido"}`);
   }
 
   // Fallback local
@@ -366,52 +364,56 @@ export async function bulkSaveProducts(products: Partial<Produto>[]): Promise<{ 
 
   const cfg = getSupabaseConfig();
   if (cfg) {
-    try {
-      const dbRows = prepared.map(toDbRow);
-      const res = await fetch(`${cfg.url}/rest/v1/produtos`, {
+    const dbRows = prepared.map(toDbRow);
+    const res = await fetch(`${cfg.url}/rest/v1/produtos`, {
+      method: "POST",
+      headers: {
+        ...getSupabaseHeaders(cfg.key),
+        Prefer: "resolution=merge-duplicates,return=representation",
+      },
+      body: JSON.stringify(dbRows),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        return { count: data.length, saved: data.map(fromDbRow) };
+      }
+      return { count: prepared.length, saved: prepared };
+    }
+
+    const batchErrText = await res.text().catch(() => "");
+    console.warn("Falha no upsert em massa Supabase (tentando item a item):", res.status, batchErrText);
+
+    const savedIndividually: Produto[] = [];
+    const errors: string[] = [];
+    for (const item of prepared) {
+      const singleRes = await fetch(`${cfg.url}/rest/v1/produtos`, {
         method: "POST",
         headers: {
           ...getSupabaseHeaders(cfg.key),
           Prefer: "resolution=merge-duplicates,return=representation",
         },
-        body: JSON.stringify(dbRows),
+        body: JSON.stringify(toDbRow(item)),
       });
-
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          return { count: data.length, saved: data.map(fromDbRow) };
+      if (singleRes.ok) {
+        const singleData = await singleRes.json();
+        if (Array.isArray(singleData) && singleData[0]) {
+          savedIndividually.push(fromDbRow(singleData[0]));
         }
       } else {
-        console.warn("Falha no upsert em massa Supabase (tentando item a item):", res.status, await res.text());
-        const savedIndividually: Produto[] = [];
-        for (const item of prepared) {
-          try {
-            const singleRes = await fetch(`${cfg.url}/rest/v1/produtos`, {
-              method: "POST",
-              headers: {
-                ...getSupabaseHeaders(cfg.key),
-                Prefer: "resolution=merge-duplicates,return=representation",
-              },
-              body: JSON.stringify(toDbRow(item)),
-            });
-            if (singleRes.ok) {
-              const singleData = await singleRes.json();
-              if (Array.isArray(singleData) && singleData[0]) {
-                savedIndividually.push(fromDbRow(singleData[0]));
-              }
-            }
-          } catch (singleErr) {
-            console.error("Erro no fallback item-a-item Supabase:", item.cod_produto, singleErr);
-          }
-        }
-        if (savedIndividually.length > 0) {
-          return { count: savedIndividually.length, saved: savedIndividually };
-        }
+        const singleErr = await singleRes.text().catch(() => "");
+        errors.push(`${item.cod_produto}: HTTP ${singleRes.status} ${singleErr}`);
       }
-    } catch (err) {
-      console.error("Erro no upsert em massa de produtos no Supabase:", err);
     }
+
+    if (savedIndividually.length > 0) {
+      return { count: savedIndividually.length, saved: savedIndividually };
+    }
+
+    throw new Error(
+      `Falha ao gravar produtos no banco de dados (Supabase HTTP ${res.status}): ${errors[0] || batchErrText}`
+    );
   }
 
   // Fallback local

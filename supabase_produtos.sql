@@ -14,8 +14,10 @@ CREATE TABLE IF NOT EXISTS produtos (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Garantir que a coluna 'barra' exista caso a tabela já tenha sido criada anteriormente
+-- Garantir que a coluna 'barra' exista e 'ean' aceite vazio/nulo (para produtos SEM GTIN / Code 128)
 ALTER TABLE produtos ADD COLUMN IF NOT EXISTS barra TEXT;
+ALTER TABLE produtos ALTER COLUMN ean DROP NOT NULL;
+ALTER TABLE produtos ALTER COLUMN ean SET DEFAULT '';
 
 -- Índices para alta performance de consulta, filtros e ordenação
 CREATE INDEX IF NOT EXISTS idx_produtos_cod_produto ON produtos (cod_produto);
