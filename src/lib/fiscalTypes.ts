@@ -1,3 +1,11 @@
+export type TipoDocumentoFiscal = "NFE" | "NFSE" | "NFCE";
+
+export const TIPO_DOCUMENTO_LABELS: Record<TipoDocumentoFiscal, string> = {
+  NFE: "NF-e (Mod. 55)",
+  NFSE: "NFS-e (Serviços)",
+  NFCE: "NFC-e (Mod. 65)",
+};
+
 export interface Fornecedor {
   id: string;
   cnpj_cpf: string;
@@ -106,6 +114,14 @@ export interface FiscalNotaItem {
   ii_v_ii: number;
   difal_v_icms_uf_dest: number;
   difal_v_fcp_uf_dest: number;
+  codigo_servico?: string;
+  iss_v_bc?: number;
+  iss_aliq?: number;
+  iss_v_iss?: number;
+  iss_retido?: boolean;
+  v_inss?: number;
+  v_irrf?: number;
+  v_csll?: number;
   impostos_extras_json?: Record<string, unknown>;
   created_at?: string;
 }
@@ -113,6 +129,7 @@ export interface FiscalNotaItem {
 export interface FiscalNota {
   id: string;
   chave_nfe: string;
+  tipo_documento: TipoDocumentoFiscal;
   fornecedor_id?: string | null;
   numero_nfe: string;
   serie?: string;
@@ -156,6 +173,25 @@ export interface FiscalNota {
   v_outro: number;
   v_nf: number;
   v_tot_trib: number;
+  // Campos específicos NFS-e (ISS e Retenções) e NFC-e (QR Code / Troco)
+  codigo_verificacao?: string;
+  codigo_servico?: string;
+  competencia?: string;
+  discriminacao_servico?: string;
+  v_servicos?: number;
+  v_deducoes?: number;
+  v_bc_iss?: number;
+  aliq_iss?: number;
+  v_iss?: number;
+  iss_retido?: boolean;
+  v_iss_retido?: number;
+  v_inss?: number;
+  v_irrf?: number;
+  v_csll?: number;
+  v_outras_retencoes?: number;
+  v_liquido_nfse?: number;
+  qrcode_url?: string;
+  v_troco?: number;
   mod_frete?: string;
   transportadora_cnpj_cpf?: string;
   transportadora_nome?: string;

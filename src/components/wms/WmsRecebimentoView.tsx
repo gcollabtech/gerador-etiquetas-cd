@@ -891,10 +891,10 @@ export function WmsRecebimentoView({
                   </div>
                   <div>
                     <p className="text-xs sm:text-sm font-bold text-[var(--foreground)]">
-                      Arraste e solte o arquivo XML da NF-e aqui ou clique para selecionar
+                      Arraste e solte o arquivo XML (NF-e, NFS-e ou NFC-e) aqui ou clique para selecionar
                     </p>
                     <p className="text-[11px] text-[var(--muted)] mt-0.5">
-                      Compatível com XML NF-e padrão SEFAZ (3.10 / 4.00) • Extrai fornecedor, chave, quantidades, EAN/GTIN, lote e validade.
+                      Compatível com NF-e (Mod. 55), NFS-e (Nacional ADN / ABRASF / SP) e NFC-e (Mod. 65) • Grava Fornecedor, Produtos/Serviços e todos os Impostos no Módulo Fiscal.
                     </p>
                   </div>
                   <div className="pt-1 flex flex-wrap items-center justify-center gap-2">

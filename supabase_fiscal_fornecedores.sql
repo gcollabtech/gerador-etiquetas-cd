@@ -228,3 +228,39 @@ ALTER TABLE public.fiscal_nota_itens ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Acesso total fiscal_nota_itens" ON public.fiscal_nota_itens;
 CREATE POLICY "Acesso total fiscal_nota_itens" ON public.fiscal_nota_itens
   FOR ALL USING (true) WITH CHECK (true);
+
+-- 5. Suporte aos modelos NF-e (55), NFS-e (Serviços) e NFC-e (65)
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS tipo_documento TEXT NOT NULL DEFAULT 'NFE';
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS codigo_verificacao TEXT;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS codigo_servico TEXT;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS competencia TEXT;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS discriminacao_servico TEXT;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS v_servicos NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS v_deducoes NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS v_bc_iss NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS aliq_iss NUMERIC(8,4) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS v_iss NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS iss_retido BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS v_iss_retido NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS v_inss NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS v_irrf NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS v_csll NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS v_outras_retencoes NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS v_liquido_nfse NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS qrcode_url TEXT;
+ALTER TABLE public.fiscal_notas ADD COLUMN IF NOT EXISTS v_troco NUMERIC(15,2) NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_fiscal_notas_tipo_doc ON public.fiscal_notas (tipo_documento);
+
+ALTER TABLE public.fiscal_nota_itens ADD COLUMN IF NOT EXISTS codigo_servico TEXT;
+ALTER TABLE public.fiscal_nota_itens ADD COLUMN IF NOT EXISTS iss_v_bc NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_nota_itens ADD COLUMN IF NOT EXISTS iss_aliq NUMERIC(8,4) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_nota_itens ADD COLUMN IF NOT EXISTS iss_v_iss NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_nota_itens ADD COLUMN IF NOT EXISTS iss_retido BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.fiscal_nota_itens ADD COLUMN IF NOT EXISTS v_inss NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_nota_itens ADD COLUMN IF NOT EXISTS v_irrf NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.fiscal_nota_itens ADD COLUMN IF NOT EXISTS v_csll NUMERIC(15,2) NOT NULL DEFAULT 0;
+
+ALTER TABLE public.produtos ADD COLUMN IF NOT EXISTS tipo_item TEXT NOT NULL DEFAULT 'produto';
+ALTER TABLE public.produtos ADD COLUMN IF NOT EXISTS codigo_servico TEXT;
+ALTER TABLE public.produtos ADD COLUMN IF NOT EXISTS aliq_iss NUMERIC(8,4);
+CREATE INDEX IF NOT EXISTS idx_produtos_tipo_item ON public.produtos (tipo_item);

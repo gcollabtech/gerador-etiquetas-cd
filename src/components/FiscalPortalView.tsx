@@ -4,6 +4,8 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Fornecedor,
   FiscalNota,
+  TipoDocumentoFiscal,
+  TIPO_DOCUMENTO_LABELS,
   CRT_LABELS,
   MOD_FRETE_LABELS,
   ORIGEM_MERCADORIA_LABELS,
@@ -95,6 +97,7 @@ export function FiscalPortalView({
 
   // Filtros
   const [notaSearch, setNotaSearch] = useState("");
+  const [notaTipoFilter, setNotaTipoFilter] = useState<"TODOS" | TipoDocumentoFiscal>("TODOS");
   const [notaFornecedorFilter, setNotaFornecedorFilter] = useState<string>("");
   const [fornSearch, setFornSearch] = useState("");
   const [tribSearch, setTribSearch] = useState("");
@@ -153,12 +156,16 @@ export function FiscalPortalView({
     return notas.reduce(
       (acc, n) => {
         acc.totalValor += n.v_nf || 0;
-        acc.totalIcms += (n.v_icms || 0) + (n.v_st || 0) + (n.v_fcp || 0) + (n.v_fcp_st || 0);
-        acc.totalFederal += (n.v_ipi || 0) + (n.v_pis || 0) + (n.v_cofins || 0) + (n.v_ii || 0);
+        acc.totalIcmsIss += (n.v_icms || 0) + (n.v_st || 0) + (n.v_fcp || 0) + (n.v_fcp_st || 0) + (n.v_iss || 0);
+        acc.totalFederal +=
+          (n.v_ipi || 0) + (n.v_pis || 0) + (n.v_cofins || 0) + (n.v_ii || 0) + (n.v_inss || 0) + (n.v_irrf || 0) + (n.v_csll || 0);
         acc.totalItens += n.qtd_itens || 0;
+        if (n.tipo_documento === "NFSE") acc.qtdNfse++;
+        else if (n.tipo_documento === "NFCE") acc.qtdNfce++;
+        else acc.qtdNfe++;
         return acc;
       },
-      { totalValor: 0, totalIcms: 0, totalFederal: 0, totalItens: 0 }
+      { totalValor: 0, totalIcmsIss: 0, totalFederal: 0, totalItens: 0, qtdNfe: 0, qtdNfse: 0, qtdNfce: 0 }
     );
   }, [notas]);
 
@@ -174,6 +181,7 @@ export function FiscalPortalView({
 
   const filteredNotas = useMemo(() => {
     return notas.filter((n) => {
+      if (notaTipoFilter !== "TODOS" && n.tipo_documento !== notaTipoFilter) return false;
       if (notaFornecedorFilter && n.fornecedor_id !== notaFornecedorFilter) return false;
       if (!notaSearch.trim()) return true;
       const t = notaSearch.trim().toLowerCase();
@@ -182,10 +190,11 @@ export function FiscalPortalView({
         n.chave_nfe.includes(t.replace(/\D/g, "") || t) ||
         (n.emitente_razao_social || "").toLowerCase().includes(t) ||
         (n.emitente_cnpj_cpf || "").toLowerCase().includes(t) ||
-        (n.natureza_operacao || "").toLowerCase().includes(t)
+        (n.natureza_operacao || "").toLowerCase().includes(t) ||
+        (n.codigo_servico || "").toLowerCase().includes(t)
       );
     });
-  }, [notas, notaSearch, notaFornecedorFilter]);
+  }, [notas, notaSearch, notaTipoFilter, notaFornecedorFilter]);
 
   const filteredFornecedores = useMemo(() => {
     if (!fornSearch.trim()) return fornecedores;
@@ -395,11 +404,11 @@ export function FiscalPortalView({
                   Módulo Fiscal & Cadastro de Fornecedores
                 </h1>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[var(--collab-mostarda)]/20 text-[var(--collab-mostarda)] border border-[var(--collab-mostarda)]/30">
-                  NF-e 3.10 / 4.00 • Impostos & Fornecedores
+                  NF-e (55) • NFS-e • NFC-e (65)
                 </span>
               </div>
               <p className="text-xs text-[var(--muted)]">
-                Escrituração completa de XMLs importados, impostos detalhados por item (ICMS, ST, FCP, IPI, PIS, COFINS, DIFAL), tributação de produtos e cadastro de fornecedores.
+                Escrituração completa de XMLs (NF-e, NFS-e de Serviços e NFC-e), impostos detalhados (ICMS, ST, FCP, ISS, IPI, PIS, COFINS, INSS, IRRF, CSLL) e cadastro de fornecedores.
               </p>
             </div>
           </div>
@@ -526,47 +535,73 @@ export function FiscalPortalView({
 
             <div className="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--card-border)] space-y-1">
               <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-                <span>ICMS + ST + FCP</span>
+                <span>ICMS / ST / FCP / ISS</span>
                 <Percent size={14} className="text-sky-500" />
               </div>
-              <div className="font-heading text-lg font-bold text-sky-500">{fmtMoney(fiscalKpis.totalIcms)}</div>
-              <span className="text-[10px] text-[var(--muted)] block">Tributos estaduais destacados</span>
+              <div className="font-heading text-lg font-bold text-sky-500">{fmtMoney(fiscalKpis.totalIcmsIss)}</div>
+              <span className="text-[10px] text-[var(--muted)] block">Tributos estaduais e municipais</span>
             </div>
 
             <div className="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--card-border)] space-y-1">
               <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-                <span>IPI + PIS + COFINS</span>
+                <span>Federais & Retenções</span>
                 <ShieldCheck size={14} className="text-[var(--collab-mostarda)]" />
               </div>
               <div className="font-heading text-lg font-bold text-[var(--collab-mostarda)]">
                 {fmtMoney(fiscalKpis.totalFederal)}
               </div>
-              <span className="text-[10px] text-[var(--muted)] block">Tributos federais acumulados</span>
+              <span className="text-[10px] text-[var(--muted)] block">IPI, PIS, COFINS, INSS, IRRF, CSLL</span>
             </div>
           </div>
 
-          <div className="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-4 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+          <div className="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl p-4 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
             <div className="relative flex-1">
               <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
               <input
                 type="text"
                 value={notaSearch}
                 onChange={(e) => setNotaSearch(e.target.value)}
-                placeholder="Buscar por Número da NF-e, Chave 44 dígitos, Fornecedor, CNPJ ou Natureza da Operação..."
+                placeholder="Buscar por Número, Chave, Fornecedor/Prestador, CNPJ, Serviço ou Natureza..."
                 className="w-full pl-10 pr-4 py-2 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
               />
             </div>
 
-            {notaFornecedorFilter && (
-              <button
-                type="button"
-                onClick={() => setNotaFornecedorFilter("")}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--collab-mostarda)]/15 text-[var(--collab-mostarda)] text-xs font-bold cursor-pointer"
-              >
-                <span>Filtrado por Fornecedor</span>
-                <X size={13} />
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center rounded-xl border border-[var(--card-border)] bg-[var(--background)] p-0.5 text-[11px] font-semibold">
+                {(
+                  [
+                    ["TODOS", `Todos (${notas.length})`],
+                    ["NFE", `NF-e (${fiscalKpis.qtdNfe})`],
+                    ["NFSE", `NFS-e (${fiscalKpis.qtdNfse})`],
+                    ["NFCE", `NFC-e (${fiscalKpis.qtdNfce})`],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setNotaTipoFilter(key)}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all ${
+                      notaTipoFilter === key
+                        ? "bg-[var(--collab-mostarda)] text-[#080808] font-bold"
+                        : "text-[var(--muted)] hover:text-[var(--foreground)]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {notaFornecedorFilter && (
+                <button
+                  type="button"
+                  onClick={() => setNotaFornecedorFilter("")}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--collab-mostarda)]/15 text-[var(--collab-mostarda)] text-xs font-bold cursor-pointer"
+                >
+                  <span>Filtrado por Fornecedor</span>
+                  <X size={13} />
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="bg-[var(--card)] border border-[var(--card-border)] rounded-2xl overflow-hidden shadow-sm">
@@ -604,11 +639,28 @@ export function FiscalPortalView({
                     filteredNotas.map((n) => (
                       <tr key={n.id} className="hover:bg-[var(--secondary)]/50 transition-colors">
                         <td className="py-3 px-4">
-                          <div className="font-mono font-bold text-[var(--foreground)]">
-                            NF {n.numero_nfe}
-                            <span className="text-[10px] text-[var(--muted)] ml-1">S.{n.serie || "1"}</span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`px-1.5 py-0.2 rounded text-[9px] font-mono font-extrabold border ${
+                                n.tipo_documento === "NFSE"
+                                  ? "bg-violet-500/15 text-violet-500 border-violet-500/30"
+                                  : n.tipo_documento === "NFCE"
+                                  ? "bg-sky-500/15 text-sky-500 border-sky-500/30"
+                                  : "bg-[var(--collab-mostarda)]/15 text-[var(--collab-mostarda)] border-[var(--collab-mostarda)]/30"
+                              }`}
+                            >
+                              {n.tipo_documento === "NFSE"
+                                ? "NFS-e"
+                                : n.tipo_documento === "NFCE"
+                                ? "NFC-e 65"
+                                : "NF-e 55"}
+                            </span>
+                            <span className="font-mono font-bold text-[var(--foreground)]">
+                              Nº {n.numero_nfe}
+                            </span>
+                            {n.serie && <span className="text-[10px] text-[var(--muted)]">S.{n.serie}</span>}
                           </div>
-                          <div className="text-[10px] font-mono text-[var(--muted)] truncate max-w-[170px]" title={n.chave_nfe}>
+                          <div className="text-[10px] font-mono text-[var(--muted)] truncate max-w-[180px] mt-0.5" title={n.chave_nfe}>
                             {n.chave_nfe}
                           </div>
                         </td>
@@ -628,21 +680,40 @@ export function FiscalPortalView({
                             {n.natureza_operacao || "—"}
                           </div>
                           <span className="inline-block mt-0.5 px-2 py-0.2 rounded bg-[var(--background)] border border-[var(--card-border)] text-[10px] font-mono font-bold">
-                            {n.qtd_itens} item(ns)
+                            {n.tipo_documento === "NFSE" && n.codigo_servico
+                              ? `Serv. ${n.codigo_servico}`
+                              : `${n.qtd_itens} item(ns)`}
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right font-mono font-bold text-emerald-500">
                           {fmtMoney(n.v_nf)}
                         </td>
                         <td className="py-3 px-4 text-right font-mono text-[10px] text-[var(--muted)] space-y-0.5">
-                          <div>
-                            ICMS: <strong className="text-[var(--foreground)]">{fmtMoney(n.v_icms)}</strong>
-                            {n.v_st > 0 && <span className="ml-1 text-amber-500">ST: {fmtMoney(n.v_st)}</span>}
-                          </div>
-                          <div>
-                            IPI: <strong>{fmtMoney(n.v_ipi)}</strong> • PIS/COF:{" "}
-                            <strong>{fmtMoney((n.v_pis || 0) + (n.v_cofins || 0))}</strong>
-                          </div>
+                          {n.tipo_documento === "NFSE" ? (
+                            <>
+                              <div>
+                                ISS: <strong className="text-violet-500">{fmtMoney(n.v_iss)}</strong>
+                                {n.iss_retido && <span className="ml-1 text-amber-500">(Retido)</span>}
+                              </div>
+                              <div>
+                                Ret. Fed.:{" "}
+                                <strong>
+                                  {fmtMoney((n.v_pis || 0) + (n.v_cofins || 0) + (n.v_inss || 0) + (n.v_irrf || 0) + (n.v_csll || 0))}
+                                </strong>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div>
+                                ICMS: <strong className="text-[var(--foreground)]">{fmtMoney(n.v_icms)}</strong>
+                                {n.v_st > 0 && <span className="ml-1 text-amber-500">ST: {fmtMoney(n.v_st)}</span>}
+                              </div>
+                              <div>
+                                IPI: <strong>{fmtMoney(n.v_ipi)}</strong> • PIS/COF:{" "}
+                                <strong>{fmtMoney((n.v_pis || 0) + (n.v_cofins || 0))}</strong>
+                              </div>
+                            </>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="inline-flex items-center gap-1.5">
@@ -683,13 +754,33 @@ export function FiscalPortalView({
             <div>
               <h2 className="font-heading font-bold text-base text-[var(--foreground)] flex items-center gap-2">
                 <Upload size={19} className="text-[var(--collab-mostarda)]" />
-                <span>Importação Completa de XML NF-e (Fiscal + Fornecedor + Produtos)</span>
+                <span>Importação de XML Fiscal (NF-e • NFS-e • NFC-e)</span>
               </h2>
               <p className="text-xs text-[var(--muted)] mt-1">
-                Ao enviar um XML SEFAZ (3.10 ou 4.00), o portal grava automaticamente: <strong>1) Cadastro do Fornecedor</strong>,{" "}
-                <strong>2) Produtos no Cadastro Único com NCM/CEST/CFOP/Impostos</strong> e{" "}
-                <strong>3) Escrituração Fiscal da NF-e com todos os tributos por item</strong>.
+                Detecção automática dos 3 modelos fiscais — <strong>1. NF-e (Mod. 55)</strong>,{" "}
+                <strong>2. NFS-e (Serviços: Nacional ADN, ABRASF e SP)</strong> e <strong>3. NFC-e (Mod. 65)</strong> — gravando Fornecedor/Prestador, Produtos/Serviços no Cadastro Único e todos os Impostos.
               </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-[var(--background)] border border-[var(--collab-mostarda)]/30">
+                <div className="font-bold text-[var(--collab-mostarda)]">1. NF-e (Modelo 55)</div>
+                <p className="text-[11px] text-[var(--muted)] mt-0.5">
+                  Mercadorias SEFAZ 3.10/4.00 • ICMS, ST, FCP, IPI, PIS, COFINS, DIFAL, Transporte e Duplicatas.
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--background)] border border-violet-500/30">
+                <div className="font-bold text-violet-500">2. NFS-e (Serviços)</div>
+                <p className="text-[11px] text-[var(--muted)] mt-0.5">
+                  Padrão Nacional ADN, ABRASF 1.0/2.x e SP • ISS, ISS Retido, INSS, IRRF, CSLL, PIS/COFINS e Discriminação.
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--background)] border border-sky-500/30">
+                <div className="font-bold text-sky-500">3. NFC-e (Modelo 65)</div>
+                <p className="text-[11px] text-[var(--muted)] mt-0.5">
+                  Nota Fiscal ao Consumidor SEFAZ • Itens, Impostos, Formas de Pagamento, Troco e QR Code.
+                </p>
+              </div>
             </div>
 
             <div
@@ -1009,7 +1100,9 @@ export function FiscalPortalView({
                   <Receipt size={18} className="text-[var(--collab-mostarda)]" />
                   <span>
                     {selectedNotaDetail
-                      ? `NF-e ${selectedNotaDetail.numero_nfe} (Série ${selectedNotaDetail.serie || "1"} • Mod. ${selectedNotaDetail.modelo || "55"})`
+                      ? `${TIPO_DOCUMENTO_LABELS[selectedNotaDetail.tipo_documento] || "NF-e"} — Nº ${selectedNotaDetail.numero_nfe}${
+                          selectedNotaDetail.serie ? ` (Série ${selectedNotaDetail.serie})` : ""
+                        }`
                       : "Carregando dados fiscais..."}
                   </span>
                 </h3>
@@ -1094,40 +1187,96 @@ export function FiscalPortalView({
                   </div>
                 </div>
 
-                {/* Grade Completa ICMSTot */}
-                <div className="space-y-2">
-                  <h4 className="font-bold text-[var(--foreground)] uppercase tracking-wider text-[11px]">
-                    Totais Fiscais & Impostos (ICMSTot)
-                  </h4>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 font-mono text-[11px]">
-                    {[
-                      ["Total Produtos", selectedNotaDetail.v_prod],
-                      ["Base Cálc. ICMS", selectedNotaDetail.v_bc],
-                      ["Valor ICMS", selectedNotaDetail.v_icms],
-                      ["Base ICMS-ST", selectedNotaDetail.v_bc_st],
-                      ["Valor ICMS-ST", selectedNotaDetail.v_st],
-                      ["FCP / FCP-ST", (selectedNotaDetail.v_fcp || 0) + (selectedNotaDetail.v_fcp_st || 0)],
-                      ["Valor IPI", selectedNotaDetail.v_ipi],
-                      ["Valor PIS", selectedNotaDetail.v_pis],
-                      ["Valor COFINS", selectedNotaDetail.v_cofins],
-                      ["Frete / Seg.", (selectedNotaDetail.v_frete || 0) + (selectedNotaDetail.v_seg || 0)],
-                      ["Desconto / Outros", (selectedNotaDetail.v_outro || 0) - (selectedNotaDetail.v_desc || 0)],
-                      ["Total NF-e (vNF)", selectedNotaDetail.v_nf],
-                    ].map(([label, val], idx) => (
-                      <div
-                        key={String(label)}
-                        className={`p-2.5 rounded-xl border ${
-                          idx === 11
-                            ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-500"
-                            : "bg-[var(--background)] border-[var(--card-border)]"
-                        }`}
-                      >
-                        <span className="block text-[9px] text-[var(--muted)] uppercase">{label}</span>
-                        <strong className="text-xs">{fmtMoney(Number(val))}</strong>
+                {/* Grade Completa de Totais (ISS/Retenções para NFS-e ou ICMSTot para NF-e/NFC-e) */}
+                {selectedNotaDetail.tipo_documento === "NFSE" ? (
+                  <div className="space-y-3">
+                    <h4 className="font-bold text-violet-500 uppercase tracking-wider text-[11px]">
+                      Totais de Serviços, ISS & Retenções Federais (NFS-e)
+                    </h4>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 font-mono text-[11px]">
+                      {[
+                        ["Valor Serviços", selectedNotaDetail.v_servicos || selectedNotaDetail.v_nf],
+                        ["Deduções / Desc.", (selectedNotaDetail.v_deducoes || 0) + (selectedNotaDetail.v_desc || 0)],
+                        ["Base Cálc. ISS", selectedNotaDetail.v_bc_iss || 0],
+                        ["Alíquota ISS", `${selectedNotaDetail.aliq_iss || 0}%`],
+                        [`Valor ISS ${selectedNotaDetail.iss_retido ? "(Retido)" : ""}`, selectedNotaDetail.v_iss || 0],
+                        ["INSS Retido", selectedNotaDetail.v_inss || 0],
+                        ["IRRF Retido", selectedNotaDetail.v_irrf || 0],
+                        ["CSLL Retida", selectedNotaDetail.v_csll || 0],
+                        ["PIS Retido", selectedNotaDetail.v_pis || 0],
+                        ["COFINS Retida", selectedNotaDetail.v_cofins || 0],
+                        ["Outras Retenções", selectedNotaDetail.v_outras_retencoes || 0],
+                        ["Valor Líquido", selectedNotaDetail.v_liquido_nfse || selectedNotaDetail.v_nf],
+                      ].map(([label, val], idx) => (
+                        <div
+                          key={String(label)}
+                          className={`p-2.5 rounded-xl border ${
+                            idx === 11
+                              ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-500"
+                              : "bg-[var(--background)] border-[var(--card-border)]"
+                          }`}
+                        >
+                          <span className="block text-[9px] text-[var(--muted)] uppercase">{label}</span>
+                          <strong className="text-xs">
+                            {typeof val === "string" ? val : fmtMoney(Number(val))}
+                          </strong>
+                        </div>
+                      ))}
+                    </div>
+                    {selectedNotaDetail.discriminacao_servico && (
+                      <div className="p-3.5 rounded-xl bg-violet-500/5 border border-violet-500/25 space-y-1">
+                        <div className="text-[10px] font-bold uppercase text-violet-500">
+                          Discriminação do Serviço {selectedNotaDetail.codigo_servico ? `• Cód. ${selectedNotaDetail.codigo_servico}` : ""}
+                          {selectedNotaDetail.competencia ? ` • Competência ${selectedNotaDetail.competencia}` : ""}
+                        </div>
+                        <p className="text-[11px] text-[var(--foreground)] whitespace-pre-wrap">
+                          {selectedNotaDetail.discriminacao_servico}
+                        </p>
                       </div>
-                    ))}
+                    )}
                   </div>
-                </div>
+                ) : (
+                  <div className="space-y-2">
+                    <h4 className="font-bold text-[var(--foreground)] uppercase tracking-wider text-[11px]">
+                      Totais Fiscais & Impostos (ICMSTot)
+                    </h4>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 font-mono text-[11px]">
+                      {[
+                        ["Total Produtos", selectedNotaDetail.v_prod],
+                        ["Base Cálc. ICMS", selectedNotaDetail.v_bc],
+                        ["Valor ICMS", selectedNotaDetail.v_icms],
+                        ["Base ICMS-ST", selectedNotaDetail.v_bc_st],
+                        ["Valor ICMS-ST", selectedNotaDetail.v_st],
+                        ["FCP / FCP-ST", (selectedNotaDetail.v_fcp || 0) + (selectedNotaDetail.v_fcp_st || 0)],
+                        ["Valor IPI", selectedNotaDetail.v_ipi],
+                        ["Valor PIS", selectedNotaDetail.v_pis],
+                        ["Valor COFINS", selectedNotaDetail.v_cofins],
+                        ["Frete / Seg.", (selectedNotaDetail.v_frete || 0) + (selectedNotaDetail.v_seg || 0)],
+                        selectedNotaDetail.tipo_documento === "NFCE"
+                          ? ["Troco (NFC-e)", selectedNotaDetail.v_troco || 0]
+                          : ["Desconto / Outros", (selectedNotaDetail.v_outro || 0) - (selectedNotaDetail.v_desc || 0)],
+                        ["Total Documento (vNF)", selectedNotaDetail.v_nf],
+                      ].map(([label, val], idx) => (
+                        <div
+                          key={String(label)}
+                          className={`p-2.5 rounded-xl border ${
+                            idx === 11
+                              ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-500"
+                              : "bg-[var(--background)] border-[var(--card-border)]"
+                          }`}
+                        >
+                          <span className="block text-[9px] text-[var(--muted)] uppercase">{label}</span>
+                          <strong className="text-xs">{fmtMoney(Number(val))}</strong>
+                        </div>
+                      ))}
+                    </div>
+                    {selectedNotaDetail.qrcode_url && (
+                      <div className="p-2.5 rounded-xl bg-sky-500/5 border border-sky-500/25 text-[10px] font-mono text-sky-500 break-all">
+                        <strong>QR Code NFC-e:</strong> {selectedNotaDetail.qrcode_url}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Transporte e Pagamentos */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

@@ -1079,12 +1079,24 @@ export function ProductBarcodeView({
                             </span>
                           </td>
                           <td className="py-3 px-4 font-semibold text-[var(--foreground)] max-w-xs">
-                            <div className="truncate">{p.descricao}</div>
-                            {(p.ncm || p.cfop_padrao || p.fornecedor_nome) && (
+                            <div className="truncate flex items-center gap-1.5">
+                              {p.tipo_item === "servico" && (
+                                <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-extrabold bg-violet-500/15 text-violet-500 border border-violet-500/30 shrink-0">
+                                  SERVIÇO
+                                </span>
+                              )}
+                              <span className="truncate">{p.descricao}</span>
+                            </div>
+                            {(p.ncm || p.cfop_padrao || p.codigo_servico || p.fornecedor_nome) && (
                               <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-mono font-normal text-[var(--muted)]">
                                 {p.ncm && (
                                   <span className="px-1.5 py-0.2 rounded bg-[var(--background)] border border-[var(--card-border)]">
                                     NCM {p.ncm}
+                                  </span>
+                                )}
+                                {p.codigo_servico && (
+                                  <span className="px-1.5 py-0.2 rounded bg-violet-500/10 text-violet-500 border border-violet-500/25">
+                                    Cód. Serv. {p.codigo_servico}
                                   </span>
                                 )}
                                 {p.cfop_padrao && (

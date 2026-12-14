@@ -40,7 +40,7 @@ export async function processAndPersistNfeXml(
     fornecedorNovo = resForn.isNew;
   }
 
-  // 2. Produtos (Cadastro Único enriquecido com NCM, CEST, CFOP, Impostos e Fornecedor)
+  // 2. Produtos / Serviços (Cadastro Único enriquecido com NCM, CEST, CFOP, ISS, Impostos e Fornecedor)
   const syncResult = await syncMissingProductsToCatalog(
     parsed.itens.map((item) => ({
       key: String(item.nItem),
@@ -48,6 +48,9 @@ export async function processAndPersistNfeXml(
       descricao: item.descricao,
       ean: item.ean,
       barra: item.barra,
+      tipo_item: item.tipo_item,
+      codigo_servico: item.codigo_servico || item.impostos.codigo_servico,
+      aliq_iss: item.impostos.iss_aliq || undefined,
       ncm: item.ncm,
       cest: item.cest,
       cfop_padrao: item.cfop,

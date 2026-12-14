@@ -106,12 +106,20 @@ export async function POST(req: NextRequest) {
       ? ` Dados fiscais da NF-e e fornecedor (${fornecedorNovo ? "novo" : "atualizado"}) gravados no Módulo Fiscal.`
       : " Dados fiscais da NF-e gravados no Módulo Fiscal.";
 
+    const tipoLabel =
+      parsed.tipo_documento === "NFSE"
+        ? "NFS-e (Serviços)"
+        : parsed.tipo_documento === "NFCE"
+        ? "NFC-e (Mod. 65)"
+        : "NF-e (Mod. 55)";
+
     return NextResponse.json(
       {
         sucesso: true,
         origem: "xml",
+        tipo_documento: parsed.tipo_documento,
         nomeArquivo,
-        mensagem: `XML da NF-e ${nfe.numero_nfe} importado com sucesso! ${msgCadastro}${msgFiscal}`,
+        mensagem: `XML ${tipoLabel} nº ${nfe.numero_nfe} importado com sucesso! ${msgCadastro}${msgFiscal}`,
         nfe,
         fiscalNotaId: fiscalNota.id,
         fornecedor: fornecedor

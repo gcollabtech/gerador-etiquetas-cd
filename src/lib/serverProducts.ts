@@ -80,6 +80,9 @@ function toDbRow(p: Produto): Record<string, any> {
     updated_at: new Date().toISOString(),
   };
 
+  if (p.tipo_item !== undefined) row.tipo_item = p.tipo_item || "produto";
+  if (p.codigo_servico !== undefined) row.codigo_servico = p.codigo_servico || null;
+  if (p.aliq_iss !== undefined) row.aliq_iss = p.aliq_iss ?? null;
   if (p.ncm !== undefined) row.ncm = p.ncm || null;
   if (p.cest !== undefined) row.cest = p.cest || null;
   if (p.cfop_padrao !== undefined) row.cfop_padrao = p.cfop_padrao || null;
@@ -109,6 +112,9 @@ function fromDbRow(row: any): Produto {
     descricao: String(row.descricao || ""),
     ean: row.ean ? String(row.ean) : "",
     barra: row.barra ? String(row.barra) : "",
+    tipo_item: row.tipo_item === "servico" ? "servico" : "produto",
+    codigo_servico: row.codigo_servico || undefined,
+    aliq_iss: row.aliq_iss !== null && row.aliq_iss !== undefined ? Number(row.aliq_iss) : undefined,
     ncm: row.ncm || undefined,
     cest: row.cest || undefined,
     cfop_padrao: row.cfop_padrao || undefined,
@@ -325,6 +331,9 @@ export async function updateProduct(
     descricao: nextDesc,
     ean: nextEan,
     barra: nextBarra,
+    tipo_item: updates.tipo_item !== undefined ? updates.tipo_item : current.tipo_item,
+    codigo_servico: updates.codigo_servico !== undefined ? updates.codigo_servico : current.codigo_servico,
+    aliq_iss: updates.aliq_iss !== undefined ? updates.aliq_iss : current.aliq_iss,
     ncm: updates.ncm !== undefined ? updates.ncm : current.ncm,
     cest: updates.cest !== undefined ? updates.cest : current.cest,
     cfop_padrao: updates.cfop_padrao !== undefined ? updates.cfop_padrao : current.cfop_padrao,
@@ -494,6 +503,9 @@ export interface SyncProductInput {
   descricao: string;
   ean?: string;
   barra?: string;
+  tipo_item?: "produto" | "servico";
+  codigo_servico?: string;
+  aliq_iss?: number;
   ncm?: string;
   cest?: string;
   cfop_padrao?: string;
@@ -579,10 +591,13 @@ export async function syncMissingProductsToCatalog(items: SyncProductInput[]): P
 
       // Atualiza dados fiscais associados ao produto já existente quando presentes no XML
       const hasFiscalData = Boolean(
-        item.ncm || item.cest || item.cfop_padrao || item.cst_csosn_icms || item.fornecedor_id
+        item.ncm || item.cest || item.cfop_padrao || item.cst_csosn_icms || item.codigo_servico || item.fornecedor_id
       );
       if (hasFiscalData) {
         existingToEnrich.set(existing.id, {
+          tipo_item: item.tipo_item || existing.tipo_item,
+          codigo_servico: item.codigo_servico || existing.codigo_servico,
+          aliq_iss: item.aliq_iss !== undefined ? item.aliq_iss : existing.aliq_iss,
           ncm: item.ncm || existing.ncm,
           cest: item.cest || existing.cest,
           cfop_padrao: item.cfop_padrao || existing.cfop_padrao,
@@ -616,6 +631,9 @@ export async function syncMissingProductsToCatalog(items: SyncProductInput[]): P
           descricao: cleanDesc,
           ean: validEan,
           barra: barraFinal,
+          tipo_item: item.tipo_item || "produto",
+          codigo_servico: item.codigo_servico,
+          aliq_iss: item.aliq_iss,
           ncm: item.ncm,
           cest: item.cest,
           cfop_padrao: item.cfop_padrao,

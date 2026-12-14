@@ -53,10 +53,18 @@ export async function POST(req: NextRequest) {
         ? `${result.novosProdutos.length} produto(s) novo(s) cadastrado(s) e ${result.produtosJaExistentes} atualizado(s) com dados fiscais.`
         : `${result.produtosJaExistentes} produto(s) atualizado(s) com dados fiscais.`;
 
+    const tipoLabel =
+      result.parsed.tipo_documento === "NFSE"
+        ? "NFS-e (Serviços)"
+        : result.parsed.tipo_documento === "NFCE"
+        ? "NFC-e (Mod. 65)"
+        : "NF-e (Mod. 55)";
+
     return NextResponse.json(
       {
         sucesso: true,
-        mensagem: `NF-e ${result.fiscalNota.numero_nfe} gravada no Módulo Fiscal (${result.itensFiscaisSalvos} item(ns) e impostos). ${msgForn} ${msgProd}`,
+        tipo_documento: result.parsed.tipo_documento,
+        mensagem: `${tipoLabel} nº ${result.fiscalNota.numero_nfe} gravada no Módulo Fiscal (${result.itensFiscaisSalvos} item(ns) e impostos). ${msgForn} ${msgProd}`,
         nota: result.fiscalNota,
         fornecedor: result.fornecedor,
         fornecedorNovo: result.fornecedorNovo,

@@ -4,7 +4,10 @@ export interface Produto {
   descricao: string; // Descrição do produto
   ean?: string; // Código de barras EAN-13 / GTIN numérico
   barra?: string; // Código de barras alfanumérico (Code 128 / interno)
-  // Dados Fiscais & Tributários associados ao produto (importados de XML ou editados manualmente)
+  // Dados Fiscais & Tributários associados ao produto/serviço (importados de XML ou editados manualmente)
+  tipo_item?: "produto" | "servico";
+  codigo_servico?: string;
+  aliq_iss?: number;
   ncm?: string;
   cest?: string;
   cfop_padrao?: string;
