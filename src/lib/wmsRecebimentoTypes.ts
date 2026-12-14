@@ -243,6 +243,7 @@ export interface XmlImportProdutosResumo {
   totalItensXml: number;
   produtosNovosCadastrados: number;
   produtosJaExistentes: number;
+  totalCatalogo?: number;
   novosProdutos: {
     id: string;
     cod_produto: string;

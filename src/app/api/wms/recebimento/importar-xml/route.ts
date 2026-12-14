@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseNfeXml, buildErpNfeFromXml } from "@/lib/nfeXmlParser";
-import { getProducts, bulkSaveProducts } from "@/lib/serverProducts";
+import { syncMissingProductsToCatalog } from "@/lib/serverProducts";
 import { getRecebimentos } from "@/lib/serverRecebimento";
-import { Produto } from "@/lib/productTypes";
 
 export const dynamic = "force-dynamic";
 
@@ -10,28 +9,6 @@ const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate",
   Pragma: "no-cache",
 };
-
-function findExistingProduct(
-  existingProducts: Produto[],
-  codProduto: string,
-  ean: string,
-  barra?: string
-): Produto | undefined {
-  const cleanCod = codProduto.trim().toUpperCase();
-  const cleanEan = ean.replace(/\D/g, "");
-  const cleanBarra = (barra || "").trim().toUpperCase();
-
-  return existingProducts.find((p) => {
-    const pCod = (p.cod_produto || "").trim().toUpperCase();
-    const pEan = (p.ean || "").replace(/\D/g, "");
-    const pBarra = (p.barra || "").trim().toUpperCase();
-
-    if (cleanCod && pCod && pCod === cleanCod) return true;
-    if (cleanEan.length >= 8 && pEan && pEan === cleanEan) return true;
-    if (cleanBarra && pBarra && pBarra === cleanBarra) return true;
-    return false;
-  });
-}
 
 export async function POST(req: NextRequest) {
   try {
@@ -108,68 +85,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 4. Validação contra o cadastro de produtos + inclusão automática de produtos novos
-    const existingProducts = await getProducts();
-    const productsToCreate: Partial<Produto>[] = [];
-    const pendingCreationKeys = new Set<string>();
-    const productStatusMap = new Map<
-      string,
-      {
-        status: "novo_cadastrado" | "existente";
-        codProdutoCadastro: string;
-        eanCadastro?: string;
-        barraCadastro?: string;
-      }
-    >();
+    // 4. Sincronização automática com o Cadastro Único de Produtos (/api/produtos)
+    const syncResult = await syncMissingProductsToCatalog(
+      parsed.itens.map((item) => ({
+        key: String(item.nItem),
+        cod_produto: item.cod_produto,
+        descricao: item.descricao,
+        ean: item.ean,
+        barra: item.barra,
+      }))
+    );
 
-    let produtosJaExistentes = 0;
-
-    for (const item of parsed.itens) {
-      const existing = findExistingProduct(existingProducts, item.cod_produto, item.ean, item.barra);
-      if (existing) {
-        produtosJaExistentes++;
-        productStatusMap.set(String(item.nItem), {
-          status: "existente",
-          codProdutoCadastro: existing.cod_produto,
-          eanCadastro: existing.ean || undefined,
-          barraCadastro: existing.barra || undefined,
-        });
-      } else {
-        const dedupKey = `${item.cod_produto.toUpperCase()}|${item.ean || item.barra || ""}`;
-        const eanForSave = item.ean ? item.ean.replace(/\D/g, "") : "";
-        const barraForSave = eanForSave ? (item.barra || "") : (item.barra || item.cod_produto.toUpperCase());
-
-        if (!pendingCreationKeys.has(dedupKey)) {
-          pendingCreationKeys.add(dedupKey);
-          productsToCreate.push({
-            cod_produto: item.cod_produto,
-            descricao: item.descricao,
-            ean: eanForSave,
-            barra: barraForSave,
-          });
-        }
-
-        productStatusMap.set(String(item.nItem), {
-          status: "novo_cadastrado",
-          codProdutoCadastro: item.cod_produto,
-          eanCadastro: eanForSave || undefined,
-          barraCadastro: barraForSave || undefined,
-        });
-      }
-    }
-
-    let novosSalvos: Produto[] = [];
-    if (productsToCreate.length > 0) {
-      const savedResult = await bulkSaveProducts(productsToCreate);
-      novosSalvos = savedResult.saved;
-    }
-
-    const nfe = buildErpNfeFromXml(parsed, productStatusMap);
+    const { novosProdutos: novosSalvos, produtosJaExistentes, totalCatalogo, statusMap } = syncResult;
+    const nfe = buildErpNfeFromXml(parsed, statusMap);
 
     const msgCadastro =
       novosSalvos.length > 0
-        ? `${novosSalvos.length} novo(s) produto(s) cadastrado(s) automaticamente e ${produtosJaExistentes} já existente(s).`
-        : `Todos os ${produtosJaExistentes} item(ns) já estavam cadastrados no catálogo de produtos.`;
+        ? `${novosSalvos.length} novo(s) produto(s) lançado(s) no Cadastro Único de Produtos e ${produtosJaExistentes} já existente(s).`
+        : `Todos os ${produtosJaExistentes} item(ns) já estavam cadastrados no Cadastro Único de Produtos.`;
 
     return NextResponse.json(
       {
@@ -182,6 +115,7 @@ export async function POST(req: NextRequest) {
           totalItensXml: parsed.itens.length,
           produtosNovosCadastrados: novosSalvos.length,
           produtosJaExistentes,
+          totalCatalogo,
           novosProdutos: novosSalvos.map((p) => ({
             id: p.id,
             cod_produto: p.cod_produto,

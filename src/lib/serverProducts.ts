@@ -73,7 +73,7 @@ function readLocalProducts(): Produto[] {
 function toDbRow(p: Produto): Record<string, any> {
   return {
     id: p.id || crypto.randomUUID(),
-    cod_produto: String(p.cod_produto || "").trim(),
+    cod_produto: String(p.cod_produto || "").trim().toUpperCase(),
     descricao: String(p.descricao || "").trim().toUpperCase(),
     ean: p.ean ? String(p.ean).replace(/\D/g, "") : null,
     barra: p.barra ? String(p.barra).trim().toUpperCase() : null,
@@ -132,8 +132,10 @@ export async function getProducts(filters?: ProdutoFiltros): Promise<Produto[]> 
     }
   }
 
-  // Fallback local
-  let local = readLocalProducts();
+  // Fallback local (mais recentes primeiro)
+  let local = [...readLocalProducts()].sort((a, b) =>
+    String(b.created_at || "").localeCompare(String(a.created_at || ""))
+  );
   if (filters?.search) {
     const term = filters.search.trim().toLowerCase();
     local = local.filter(
@@ -335,18 +337,32 @@ export async function updateProduct(
 }
 
 /**
- * Salva múltiplos produtos em massa (essencial para importação de planilhas Excel).
+ * Salva múltiplos produtos em massa (importação Excel, XML NF-e ou sincronização WMS).
  */
 export async function bulkSaveProducts(products: Partial<Produto>[]): Promise<{ count: number; saved: Produto[] }> {
-  const prepared: Produto[] = products.map((p, i) => ({
-    id: p.id || `prd-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
-    cod_produto: String(p.cod_produto || "").trim(),
-    descricao: String(p.descricao || "").trim().toUpperCase(),
-    ean: p.ean ? String(p.ean).replace(/\D/g, "") : "",
-    barra: p.barra ? String(p.barra).trim().toUpperCase() : "",
-    created_at: p.created_at || new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  }));
+  // Deduplica por cod_produto (case-insensitive) preservando a última ocorrência válida
+  const dedupMap = new Map<string, Produto>();
+  products.forEach((p, i) => {
+    const cod = String(p.cod_produto || "").trim().toUpperCase() || `PRD-${Date.now().toString().slice(-5)}-${i}`;
+    const desc = String(p.descricao || "").trim().toUpperCase();
+    if (!desc) return;
+    const ean = p.ean ? String(p.ean).replace(/\D/g, "") : "";
+    const barra = p.barra ? String(p.barra).trim().toUpperCase() : (!ean ? cod : "");
+    dedupMap.set(cod, {
+      id: p.id || `prd-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 6)}`,
+      cod_produto: cod,
+      descricao: desc,
+      ean,
+      barra,
+      created_at: p.created_at || new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+  });
+
+  const prepared = Array.from(dedupMap.values());
+  if (prepared.length === 0) {
+    return { count: 0, saved: [] };
+  }
 
   const cfg = getSupabaseConfig();
   if (cfg) {
@@ -367,7 +383,31 @@ export async function bulkSaveProducts(products: Partial<Produto>[]): Promise<{ 
           return { count: data.length, saved: data.map(fromDbRow) };
         }
       } else {
-        console.warn("Falha no upsert em massa Supabase:", res.status, await res.text());
+        console.warn("Falha no upsert em massa Supabase (tentando item a item):", res.status, await res.text());
+        const savedIndividually: Produto[] = [];
+        for (const item of prepared) {
+          try {
+            const singleRes = await fetch(`${cfg.url}/rest/v1/produtos`, {
+              method: "POST",
+              headers: {
+                ...getSupabaseHeaders(cfg.key),
+                Prefer: "resolution=merge-duplicates,return=representation",
+              },
+              body: JSON.stringify(toDbRow(item)),
+            });
+            if (singleRes.ok) {
+              const singleData = await singleRes.json();
+              if (Array.isArray(singleData) && singleData[0]) {
+                savedIndividually.push(fromDbRow(singleData[0]));
+              }
+            }
+          } catch (singleErr) {
+            console.error("Erro no fallback item-a-item Supabase:", item.cod_produto, singleErr);
+          }
+        }
+        if (savedIndividually.length > 0) {
+          return { count: savedIndividually.length, saved: savedIndividually };
+        }
       }
     } catch (err) {
       console.error("Erro no upsert em massa de produtos no Supabase:", err);
@@ -377,15 +417,123 @@ export async function bulkSaveProducts(products: Partial<Produto>[]): Promise<{ 
   // Fallback local
   const local = readLocalProducts();
   for (const item of prepared) {
-    const idx = local.findIndex((p) => p.id === item.id || p.cod_produto === item.cod_produto);
+    const idx = local.findIndex(
+      (p) => p.id === item.id || p.cod_produto.trim().toUpperCase() === item.cod_produto.trim().toUpperCase()
+    );
     if (idx >= 0) {
-      local[idx] = item;
+      const prev = local[idx];
+      local[idx] = { ...prev, ...item, created_at: prev?.created_at || item.created_at };
     } else {
       local.unshift(item);
     }
   }
   atomicWrite(getProductsFilePath(), local);
   return { count: prepared.length, saved: prepared };
+}
+
+export interface SyncProductInput {
+  key: string;
+  cod_produto: string;
+  descricao: string;
+  ean?: string;
+  barra?: string;
+}
+
+export interface SyncProductMatchInfo {
+  status: "novo_cadastrado" | "existente";
+  codProdutoCadastro: string;
+  eanCadastro?: string;
+  barraCadastro?: string;
+}
+
+/**
+ * Garante que todos os produtos recebidos (XML NF-e, DANFE/ERP ou outros módulos WMS)
+ * estejam registrados no Cadastro Único de Produtos (/api/produtos).
+ * Produtos inexistentes são incluídos automaticamente; existentes são reaproveitados sem duplicar.
+ */
+export async function syncMissingProductsToCatalog(items: SyncProductInput[]): Promise<{
+  novosProdutos: Produto[];
+  produtosJaExistentes: number;
+  totalCatalogo: number;
+  statusMap: Map<string, SyncProductMatchInfo>;
+}> {
+  const existingProducts = await getProducts();
+  const productsToCreate: Partial<Produto>[] = [];
+  const pendingCreationKeys = new Set<string>();
+  const statusMap = new Map<string, SyncProductMatchInfo>();
+  let produtosJaExistentes = 0;
+
+  const findExisting = (codProduto: string, ean: string, barra: string): Produto | undefined => {
+    const cleanCod = codProduto.trim().toUpperCase();
+    const cleanEan = ean.replace(/\D/g, "");
+    const cleanBarra = barra.trim().toUpperCase();
+
+    return existingProducts.find((p) => {
+      const pCod = (p.cod_produto || "").trim().toUpperCase();
+      const pEan = (p.ean || "").replace(/\D/g, "");
+      const pBarra = (p.barra || "").trim().toUpperCase();
+
+      if (cleanCod && pCod && pCod === cleanCod) return true;
+      if (cleanEan.length >= 8 && pEan && pEan === cleanEan) return true;
+      if (cleanBarra && pBarra && pBarra === cleanBarra) return true;
+      return false;
+    });
+  };
+
+  for (const item of items) {
+    const cleanCod = String(item.cod_produto || "").trim().toUpperCase();
+    const cleanDesc = String(item.descricao || "").trim().toUpperCase();
+    const cleanEan = item.ean ? String(item.ean).replace(/\D/g, "") : "";
+    const validEan = cleanEan.length >= 8 && cleanEan.length <= 14 && !/^0+$/.test(cleanEan) ? cleanEan : "";
+    const cleanBarra = item.barra ? String(item.barra).trim().toUpperCase() : "";
+
+    if (!cleanDesc) continue;
+
+    const existing = findExisting(cleanCod, validEan, cleanBarra);
+    if (existing) {
+      produtosJaExistentes++;
+      statusMap.set(item.key, {
+        status: "existente",
+        codProdutoCadastro: existing.cod_produto,
+        eanCadastro: existing.ean || undefined,
+        barraCadastro: existing.barra || undefined,
+      });
+    } else {
+      const codFinal = cleanCod || `PRD-${Date.now().toString().slice(-5)}`;
+      const barraFinal = validEan ? cleanBarra : cleanBarra || codFinal;
+      const dedupKey = `${codFinal}|${validEan || barraFinal}`;
+
+      if (!pendingCreationKeys.has(dedupKey)) {
+        pendingCreationKeys.add(dedupKey);
+        productsToCreate.push({
+          cod_produto: codFinal,
+          descricao: cleanDesc,
+          ean: validEan,
+          barra: barraFinal,
+        });
+      }
+
+      statusMap.set(item.key, {
+        status: "novo_cadastrado",
+        codProdutoCadastro: codFinal,
+        eanCadastro: validEan || undefined,
+        barraCadastro: barraFinal || undefined,
+      });
+    }
+  }
+
+  let novosProdutos: Produto[] = [];
+  if (productsToCreate.length > 0) {
+    const savedResult = await bulkSaveProducts(productsToCreate);
+    novosProdutos = savedResult.saved;
+  }
+
+  return {
+    novosProdutos,
+    produtosJaExistentes,
+    totalCatalogo: existingProducts.length + novosProdutos.length,
+    statusMap,
+  };
 }
 
 /**

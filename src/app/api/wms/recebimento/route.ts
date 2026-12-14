@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRecebimentos, saveRecebimento } from "@/lib/serverRecebimento";
+import { syncMissingProductsToCatalog } from "@/lib/serverProducts";
 import { RecebimentoNfe } from "@/lib/wmsRecebimentoTypes";
 
 export const dynamic = "force-dynamic";
@@ -37,11 +38,30 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Garante que todos os itens do recebimento também constem no Cadastro Único de Produtos
+    let novosCadastrados = 0;
+    if (Array.isArray(body.itens) && body.itens.length > 0) {
+      const sync = await syncMissingProductsToCatalog(
+        body.itens.map((it, idx) => ({
+          key: it.id || String(idx),
+          cod_produto: it.cod_produto,
+          descricao: it.descricao,
+          ean: it.ean,
+          barra: it.codigo_caixa_master,
+        }))
+      );
+      novosCadastrados = sync.novosProdutos.length;
+    }
+
     const saved = await saveRecebimento(body);
     return NextResponse.json({
       sucesso: true,
       recebimento: saved,
-      mensagem: "Recebimento iniciado e gravado com sucesso!",
+      novosProdutosCadastrados: novosCadastrados,
+      mensagem:
+        novosCadastrados > 0
+          ? `Recebimento iniciado e ${novosCadastrados} novo(s) produto(s) lançado(s) no Cadastro Único!`
+          : "Recebimento iniciado e gravado com sucesso!",
     });
   } catch (err: any) {
     console.error("POST /api/wms/recebimento erro:", err);

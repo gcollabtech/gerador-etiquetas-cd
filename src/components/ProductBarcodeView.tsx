@@ -67,12 +67,16 @@ interface ProductBarcodeViewProps {
   activeSubTab?: ProductSubTab;
   onSelectSubTab?: (tab: ProductSubTab) => void;
   onProductsCountChange?: (count: number) => void;
+  refreshKey?: number;
+  initialSearch?: string;
 }
 
 export function ProductBarcodeView({
   activeSubTab,
   onSelectSubTab,
   onProductsCountChange,
+  refreshKey,
+  initialSearch,
 }: ProductBarcodeViewProps = {}) {
   const [internalTab, setInternalTab] = useState<ProductSubTab>("catalogo");
   const activeTab: ProductSubTab = activeSubTab ?? internalTab;
@@ -170,7 +174,13 @@ export function ProductBarcodeView({
       setFormError(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
+  }, [activeTab, refreshKey]);
+
+  useEffect(() => {
+    if (initialSearch !== undefined) {
+      setSearchTerm(initialSearch);
+    }
+  }, [initialSearch, refreshKey]);
 
   // Estatísticas do catálogo único
   const catalogStats = useMemo(() => {
@@ -486,12 +496,15 @@ export function ProductBarcodeView({
 
     let normalizedEan = "";
     if (eanClean) {
-      if (eanClean.length < 12) {
-        setFormError("O código EAN-13 deve ter pelo menos 12 dígitos.");
+      if (eanClean.length === 12 || eanClean.length === 13) {
+        const norm = validateAndNormalizeEan13(eanClean);
+        normalizedEan = norm.code13;
+      } else if (eanClean.length >= 8 && eanClean.length <= 14) {
+        normalizedEan = eanClean;
+      } else {
+        setFormError("O código EAN/GTIN deve ter entre 8 e 14 dígitos (padrão EAN-8, EAN-13 ou GTIN-14).");
         return;
       }
-      const norm = validateAndNormalizeEan13(eanClean);
-      normalizedEan = norm.code13;
     }
 
     const skuClean =
@@ -1246,14 +1259,14 @@ export function ProductBarcodeView({
                   </div>
                   <input
                     type="text"
-                    maxLength={13}
+                    maxLength={14}
                     value={formEan}
                     onChange={(e) => setFormEan(e.target.value.replace(/\D/g, ""))}
                     placeholder="Ex: 7891000315507"
                     className="w-full px-3 py-2.5 bg-[var(--background)] border border-[var(--card-border)] rounded-xl text-xs font-mono font-bold tracking-wider text-[var(--foreground)] focus:outline-none focus:border-[var(--collab-mostarda)]"
                   />
                   <p className="text-[10px] text-[var(--muted)]">
-                    Informe 12 ou 13 dígitos (o dígito verificador é validado automaticamente).
+                    Aceita EAN-13 (12/13 dígitos com cálculo automático), EAN-8 ou GTIN-14.
                   </p>
                 </div>
 
@@ -2022,7 +2035,7 @@ export function ProductBarcodeView({
                 </div>
                 <input
                   type="text"
-                  maxLength={13}
+                  maxLength={14}
                   value={formEan}
                   onChange={(e) => setFormEan(e.target.value.replace(/\D/g, ""))}
                   placeholder="Ex: 7891000315507"

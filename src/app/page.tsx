@@ -80,6 +80,8 @@ export default function Home() {
   const [activeWmsTab, setActiveWmsTab] = useState<WmsSubTab>("janelas");
   const [activeProductTab, setActiveProductTab] = useState<ProductSubTab>("catalogo");
   const [totalProducts, setTotalProducts] = useState<number | undefined>(undefined);
+  const [productsRefreshKey, setProductsRefreshKey] = useState(0);
+  const [productInitialSearch, setProductInitialSearch] = useState<string>("");
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("light");
 
@@ -426,6 +428,8 @@ export default function Home() {
           }}
           activeProductTab={activeProductTab}
           onSelectProductTab={(tab) => {
+            setProductInitialSearch("");
+            setProductsRefreshKey((k) => k + 1);
             setActiveProductTab(tab);
             setActiveModule("etiquetas_produto");
           }}
@@ -640,9 +644,21 @@ export default function Home() {
                 activeSubTab={activeWmsTab}
                 onSelectSubTab={setActiveWmsTab}
                 onNavigateToLabels={() => setActiveModule("etiquetas")}
-                onNavigateToProducts={() => {
+                onNavigateToProducts={(searchSku) => {
+                  setProductInitialSearch(searchSku || "");
+                  setProductsRefreshKey((k) => k + 1);
                   setActiveProductTab("catalogo");
                   setActiveModule("etiquetas_produto");
+                }}
+                onProductsSynced={(totalCatalogo) => {
+                  if (typeof totalCatalogo === "number") {
+                    setTotalProducts(totalCatalogo);
+                  } else {
+                    fetchProductsApi()
+                      .then((list) => setTotalProducts(list.length))
+                      .catch(() => {});
+                  }
+                  setProductsRefreshKey((k) => k + 1);
                 }}
                 currentUser={session.user}
               />
@@ -653,6 +669,8 @@ export default function Home() {
                 activeSubTab={activeProductTab}
                 onSelectSubTab={setActiveProductTab}
                 onProductsCountChange={setTotalProducts}
+                refreshKey={productsRefreshKey}
+                initialSearch={productInitialSearch}
               />
             ) : activeModule === "usuarios" ? (
               <UsersPortalView currentUser={session.user} />

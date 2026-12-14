@@ -83,7 +83,8 @@ import { WmsQualidadeView } from "./wms/WmsQualidadeView";
 
 interface WmsPortalViewProps {
   onNavigateToLabels?: () => void;
-  onNavigateToProducts?: () => void;
+  onNavigateToProducts?: (searchSku?: string) => void;
+  onProductsSynced?: (totalCatalogo?: number) => void;
   activeSubTab?: WmsSubTab;
   onSelectSubTab?: (tab: WmsSubTab) => void;
   currentUser?: PortalUser;
@@ -94,6 +95,7 @@ export type WmsSubTab = "janelas" | "portaria" | "recebimento" | "armazenagem" |
 export function WmsPortalView({
   onNavigateToLabels,
   onNavigateToProducts,
+  onProductsSynced,
   activeSubTab,
   onSelectSubTab,
   currentUser,
@@ -1614,6 +1616,7 @@ export function WmsPortalView({
           currentUser={currentUser}
           onNavigateToLabels={onNavigateToLabels}
           onNavigateToProducts={onNavigateToProducts}
+          onProductsSynced={onProductsSynced}
         />
       )}
 

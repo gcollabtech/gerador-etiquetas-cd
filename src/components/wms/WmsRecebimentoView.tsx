@@ -64,7 +64,8 @@ import {
 interface WmsRecebimentoViewProps {
   currentUser?: PortalUser;
   onNavigateToLabels?: () => void;
-  onNavigateToProducts?: () => void;
+  onNavigateToProducts?: (searchSku?: string) => void;
+  onProductsSynced?: (totalCatalogo?: number) => void;
 }
 
 type RecebimentoSubTab = "fila" | "leitor_danfe" | "conferencia" | "quarentena" | "finalizacao";
@@ -73,6 +74,7 @@ export function WmsRecebimentoView({
   currentUser,
   onNavigateToLabels,
   onNavigateToProducts,
+  onProductsSynced,
 }: WmsRecebimentoViewProps) {
   const [activeTab, setActiveTab] = useState<RecebimentoSubTab>("fila");
 
@@ -215,6 +217,7 @@ export function WmsRecebimentoView({
       if (result.sucesso && result.nfe) {
         setChaveDanfeInput(result.nfe.chave_nfe);
         setToastMsg({ text: result.mensagem, type: "success" });
+        onProductsSynced?.(result.resumoProdutos?.totalCatalogo);
       } else {
         setToastMsg({ text: result.mensagem || "Erro ao importar arquivo XML.", type: "error" });
       }
@@ -309,6 +312,7 @@ export function WmsRecebimentoView({
       setRecebimentos((prev) => [saved, ...prev]);
       setActiveRecebimento(saved);
       setActiveTab("conferencia");
+      onProductsSynced?.();
       setToastMsg({
         text: `Recebimento da NF ${saved.numero_nfe} iniciado com sucesso na ${saved.doca}!`,
         type: "success",
@@ -1154,11 +1158,25 @@ export function WmsRecebimentoView({
                       </div>
 
                       {erpResult.resumoProdutos.novosProdutos.length > 0 && (
-                        <div className="text-[11px] text-[var(--muted)]">
-                          <strong className="text-[var(--foreground)]">Produtos incluídos automaticamente no catálogo:</strong>{" "}
-                          {erpResult.resumoProdutos.novosProdutos
-                            .map((p) => `${p.cod_produto} — ${p.descricao}`)
-                            .join(" • ")}
+                        <div className="space-y-1.5 text-[11px] text-[var(--muted)]">
+                          <strong className="text-[var(--foreground)] block">
+                            Lançados automaticamente no menu 4. Produtos (Cadastro Único) — clique para localizar:
+                          </strong>
+                          <div className="flex flex-wrap gap-1.5">
+                            {erpResult.resumoProdutos.novosProdutos.map((p) => (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => onNavigateToProducts?.(p.cod_produto)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--card)] border border-emerald-500/30 hover:border-[var(--collab-mostarda)] text-[var(--foreground)] font-mono text-[10px] font-semibold transition-all cursor-pointer"
+                                title={`Abrir ${p.cod_produto} no Cadastro Único de Produtos`}
+                              >
+                                <span className="text-emerald-500 font-bold">{p.cod_produto}</span>
+                                <span className="text-[var(--muted)]">—</span>
+                                <span className="truncate max-w-[200px]">{p.descricao}</span>
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       )}
 
@@ -1166,7 +1184,7 @@ export function WmsRecebimentoView({
                         <div className="pt-1 flex justify-end">
                           <button
                             type="button"
-                            onClick={onNavigateToProducts}
+                            onClick={() => onNavigateToProducts()}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--collab-mostarda)]/15 border border-[var(--collab-mostarda)]/40 text-[var(--collab-mostarda)] hover:bg-[var(--collab-mostarda)]/25 text-[11px] font-bold transition-all cursor-pointer"
                           >
                             <span>Abrir Cadastro Único de Produtos</span>
