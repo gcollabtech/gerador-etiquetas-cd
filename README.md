@@ -1,4 +1,4 @@
-# Gerador de Endereços de Armazenagem e Etiquetas CODE 128 (10 × 5 cm)
+# Portal Collab Log
 
 Ferramenta web autônoma e especializada para a criação automática de endereços de armazenagem e geração/impressão de etiquetas com código de barras **CODE 128** em dimensões físicas reais de **10 cm × 5 cm (100 mm × 50 mm)** para Centro de Distribuição (CD) — **Big Master / Collab**.
 
